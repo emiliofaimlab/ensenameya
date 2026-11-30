@@ -57,7 +57,10 @@ export function ClasificadosHome({ items }: { items: ClasificadoPublico[] }) {
               ¿No encuentras la mentoría que necesitas? Publica lo que quieres lograr y los
               tutores te mandan su propuesta. Si enseñas, postúlate con tu mentoría.
             </p>
-            <div className="mt-6 flex flex-col gap-3 sm:flex-row lg:flex-col xl:flex-row">
+            {/* 30-nov · Vero: con `xl:flex-row` los dos botones no cabían en la
+                columna de 320px y «Ver clasificados» se metía debajo de la primera
+                tarjeta. `flex-wrap` baja el segundo botón en vez de desbordar. */}
+            <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
               <Button asChild className="h-11 px-5">
                 {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- regla 13 */}
                 <a href="/clasificados/nuevo">Publicar lo que necesito</a>
