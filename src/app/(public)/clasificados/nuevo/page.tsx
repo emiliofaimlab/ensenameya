@@ -1,4 +1,4 @@
-import { requireUser } from "@/lib/auth/server";
+import { getSessionContext, getViewerTimezone } from "@/lib/auth/server";
 import { createClient } from "@/lib/supabase/server";
 import { zonaLabel } from "@/lib/clasificados";
 import { PanelShell } from "@/components/layout/panel-shell";
@@ -18,29 +18,36 @@ function masDias(fecha: string, dias: number): string {
 /**
  * Clasificados · el alumno publica lo que quiere lograr. Quien valida es
  * `publicar_clasificado` (`20261125120000`); aquí solo se ayuda a rellenar.
+ *
+ * Vive en `(public)` y SIN guarda desde el 30-nov-2026: el anónimo rellena el
+ * clasificado y la cuenta nace al final, con el mismo alta de invitado del
+ * checkout (`DatosInvitado` → `/api/checkout/invitado`). La RPC sigue exigiendo
+ * `auth.uid()`: para cuando se llama, la sesión ya existe.
  */
 export default async function NuevoClasificadoPage({
   searchParams,
 }: {
   searchParams: Promise<{ categoria?: string; q?: string }>;
 }) {
-  const [{ user }, sp] = await Promise.all([requireUser(), searchParams]);
+  const [ctx, sp, zonaVisitante] = await Promise.all([
+    getSessionContext(),
+    searchParams,
+    getViewerTimezone(),
+  ]);
   const supabase = await createClient();
 
-  const [cats, perfil] = await Promise.all([
-    supabase
-      .from("categories")
-      .select("id, slug, name")
-      .eq("is_active", true)
-      .order("sort_order"),
-    supabase.from("profiles").select("timezone").eq("id", user.id).maybeSingle(),
-  ]);
+  const cats = await supabase
+    .from("categories")
+    .select("id, slug, name")
+    .eq("is_active", true)
+    .order("sort_order");
   if (cats.error) console.error("[clasificados/nuevo] categorías", cats.error);
-  if (perfil.error) console.error("[clasificados/nuevo] perfil", perfil.error);
 
-  // La MISMA zona que tomará el SQL: la del perfil, o UTC si no hay. No la del
-  // navegador: la franja se guarda con la del perfil y decir otra sería mentir.
-  const tz = perfil.data?.timezone || "UTC";
+  // La MISMA zona que tomará el SQL: con sesión, la del perfil o UTC (no la del
+  // navegador: la franja se guarda con la del perfil y decir otra sería mentir).
+  // Sin sesión, la del navegador, que es la que el alta de invitado escribirá
+  // en el perfil (cookie de zona, `api/checkout/invitado`).
+  const tz = ctx.user ? ctx.timezone || "UTC" : zonaVisitante;
   const hoy = hoyEn(tz);
   const categorias = cats.data ?? [];
   const inicial = categorias.find((c) => c.slug === sp.categoria)?.id ?? "";
@@ -62,6 +69,7 @@ export default async function NuevoClasificadoPage({
           zona={zonaLabel(tz)}
           hoy={hoy}
           maximo={masDias(hoy, 90)}
+          conSesion={Boolean(ctx.user)}
         />
       )}
     </PanelShell>

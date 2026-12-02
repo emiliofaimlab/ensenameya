@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { createClient } from "@/lib/supabase/client";
 import { DIAS, type Franja } from "@/lib/clasificados";
 import { PanelCard } from "@/components/layout/panel-shell";
+import { DatosInvitado } from "@/components/checkout/datos-invitado";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -25,6 +26,7 @@ export function Formulario({
   zona,
   hoy,
   maximo,
+  conSesion,
 }: {
   categorias: { id: string; name: string }[];
   categoriaInicial: string;
@@ -33,6 +35,8 @@ export function Formulario({
   zona: string;
   hoy: string;
   maximo: string;
+  /** Sin sesión, «Publicar» pide los datos de la cuenta antes de la RPC. */
+  conSesion: boolean;
 }) {
   const [categoria, setCategoria] = useState(categoriaInicial);
   const [objetivo, setObjetivo] = useState(objetivoInicial);
@@ -40,6 +44,10 @@ export function Formulario({
   const [franjas, setFranjas] = useState<Franja[]>([{ dia: 1, desde: "18:00", hasta: "20:00" }]);
   const [fecha, setFecha] = useState("");
   const [busy, setBusy] = useState(false);
+  const [pidiendoDatos, setPidiendoDatos] = useState(false);
+  // Pasa a true al crear la cuenta: si la RPC falla después, el reintento
+  // publica directo (volver a dar de alta respondería 409 «ya tienes sesión»).
+  const [hayCuenta, setHayCuenta] = useState(conSesion);
 
   function cambiar(i: number, parche: Partial<Franja>) {
     setFranjas((fs) => fs.map((f, j) => (j === i ? { ...f, ...parche } : f)));
@@ -53,7 +61,13 @@ export function Formulario({
     if (franjas.some((f) => !f.desde || !f.hasta || f.desde >= f.hasta)) {
       return toast.error("En cada horario, «desde» tiene que ser antes que «hasta».");
     }
+    // El anónimo crea la cuenta abajo (fuera de este <form>: `DatosInvitado`
+    // trae el suyo) y `onCuentaLista` publica con el borrador que sigue aquí.
+    if (!hayCuenta) return setPidiendoDatos(true);
+    await enviar();
+  }
 
+  async function enviar() {
     setBusy(true);
     const { data, error } = await createClient().rpc("publicar_clasificado", {
       p_category: categoria,
@@ -76,7 +90,8 @@ export function Formulario({
   }
 
   return (
-    <form onSubmit={publicar} className="flex max-w-[720px] flex-col gap-5">
+    <div className="flex max-w-[720px] flex-col gap-5">
+    <form onSubmit={publicar} className="flex flex-col gap-5">
       <PanelCard className="flex flex-col gap-5">
         <div className="flex flex-col gap-1.5">
           <Label htmlFor="cl-categoria">Categoría</Label>
@@ -207,9 +222,28 @@ export function Formulario({
         </p>
       </PanelCard>
 
-      <Button type="submit" disabled={busy} className="h-11 w-full rounded-[8px] font-semibold sm:w-fit sm:px-8">
-        {busy ? "Publicando…" : "Publicar clasificado"}
-      </Button>
+      {pidiendoDatos ? null : (
+        <Button type="submit" disabled={busy} className="h-11 w-full rounded-[8px] font-semibold sm:w-fit sm:px-8">
+          {busy ? "Publicando…" : hayCuenta ? "Publicar clasificado" : "Continuar"}
+        </Button>
+      )}
     </form>
+
+    {pidiendoDatos ? (
+      <PanelCard className="flex flex-col gap-1">
+        <p className="text-sm font-semibold">Último paso: tu cuenta</p>
+        <DatosInvitado
+          etiqueta="Crear cuenta y publicar"
+          accion="publicar tu clasificado"
+          motivoAlta="Creamos tu cuenta con estos datos para que los tutores te escriban y puedas ver sus propuestas."
+          onCuentaLista={() => {
+            setHayCuenta(true);
+            setPidiendoDatos(false);
+            void enviar();
+          }}
+        />
+      </PanelCard>
+    ) : null}
+    </div>
   );
 }

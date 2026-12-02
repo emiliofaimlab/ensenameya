@@ -23,8 +23,9 @@ export const metadata = {
  * además los chips con su recuento sin una segunda consulta. Cuando haya más de
  * 200 activos a la vez, esto pasa a resolver el slug y filtrar en la RPC.
  *
- * ⚠️ Los enlaces a `/clasificados/nuevo` y `/clasificados/<id>` son `<a>`, no
- * `<Link>`: esas rutas viven en `(app)` con guarda (regla de oro 13).
+ * ⚠️ Los enlaces a `/clasificados/<id>` son `<a>`, no `<Link>`: vive en `(app)`
+ * con guarda (regla de oro 13). `/clasificados/nuevo` ya no la tiene (30-nov),
+ * pero sigue en `<a>`: no hay nada que ganar cambiándolo.
  */
 export default async function ClasificadosPage({
   searchParams,

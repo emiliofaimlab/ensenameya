@@ -69,12 +69,18 @@ type Errores = Partial<Record<"email" | "password" | "terms" | "form", string>>;
 export function DatosInvitado({
   onCuentaLista,
   etiqueta = "Crear cuenta y pagar",
+  accion = "continuar con la compra",
+  motivoAlta = "Creamos tu cuenta con estos datos para poder reservar tu horario y enviarte la confirmación.",
   className,
 }: {
   /** El id del alumno recién autenticado. El padre sigue desde aquí. */
   onCuentaLista: (userId: string) => void;
   /** El CTA. Cambia entre el checkout («…y pagar») y el carrito. */
   etiqueta?: string;
+  /** «Entra con tu cuenta para …». Lo cambia quien no es un pago (clasificados). */
+  accion?: string;
+  /** La frase de arriba en modo alta: para qué se crea la cuenta. */
+  motivoAlta?: string;
   className?: string;
 }) {
   // Sufijo propio en los `id`: esto se monta en pantallas que ya pueden tener
@@ -224,9 +230,9 @@ export function DatosInvitado({
       <p className="text-[13px] leading-relaxed text-[#6b6b6b]">
         {modo === "login"
           ? loginElegido
-            ? "Entra con tu cuenta para continuar con la compra."
-            : "Si ya tienes cuenta con ese correo, escribe tu contraseña para continuar con la compra."
-          : "Creamos tu cuenta con estos datos para poder reservar tu horario y enviarte la confirmación."}
+            ? `Entra con tu cuenta para ${accion}.`
+            : `Si ya tienes cuenta con ese correo, escribe tu contraseña para ${accion}.`
+          : motivoAlta}
       </p>
 
       {/* `noValidate` por lo mismo que en `/signup`: el globo del navegador sale
