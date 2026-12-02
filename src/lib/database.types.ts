@@ -2559,6 +2559,66 @@ export type Database = {
           },
         ]
       }
+      referral_reports: {
+        Row: {
+          benefit_note: string | null
+          created_at: string
+          id: string
+          note: string | null
+          referred_email: string
+          referred_name: string
+          referrer_id: string
+          referrer_role: string
+          resolved_at: string | null
+          resolved_by: string | null
+          status: string
+          updated_at: string
+        }
+        Insert: {
+          benefit_note?: string | null
+          created_at?: string
+          id?: string
+          note?: string | null
+          referred_email: string
+          referred_name: string
+          referrer_id: string
+          referrer_role: string
+          resolved_at?: string | null
+          resolved_by?: string | null
+          status?: string
+          updated_at?: string
+        }
+        Update: {
+          benefit_note?: string | null
+          created_at?: string
+          id?: string
+          note?: string | null
+          referred_email?: string
+          referred_name?: string
+          referrer_id?: string
+          referrer_role?: string
+          resolved_at?: string | null
+          resolved_by?: string | null
+          status?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "referral_reports_referrer_id_fkey"
+            columns: ["referrer_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "referral_reports_resolved_by_fkey"
+            columns: ["resolved_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       refund_requests: {
         Row: {
           amount: number
