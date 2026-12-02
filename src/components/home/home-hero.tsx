@@ -1,3 +1,5 @@
+import Link from "next/link";
+
 import { Container } from "@/components/layout/container";
 import { SearchAutocomplete } from "@/components/layout/search-autocomplete";
 import { TRUST_POINTS } from "@/components/home/trust";
@@ -143,6 +145,20 @@ export function HomeHero({ categories }: { categories: CategoryTag[] }) {
             placeholder="¿Qué meta vas a conquistar hoy? (ej. hablar inglés fluido, dominar cálculo…)"
             submitLabel="Buscar"
           />
+
+          {/* Reunión 30-nov-2026: el CTA de clasificados va arriba y SIEMPRE,
+              no como los botones de `ClasificadosHome`, que se esconden sin
+              clasificados activos. `/clasificados/nuevo` vive en `(public)` y
+              no tiene guarda: el anónimo crea la cuenta dentro del formulario. */}
+          <p className="text-sm text-white/90 sm:text-base">
+            ¿No consigues la clase que buscas?{" "}
+            <Link
+              href="/clasificados/nuevo"
+              className="font-semibold text-white underline underline-offset-4 hover:text-primary"
+            >
+              Crea tu clasificado
+            </Link>
+          </p>
 
           {/* Burbujas de categoría: círculo naranja que despliega el nombre al
               hover (mismo componente que el resto del sitio, R24-03).

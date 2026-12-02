@@ -24,8 +24,9 @@ import type { HomeStats as HomeStatsData } from "@/lib/catalog/queries";
 const MINIMO_PARA_ENSENAR = {
   /** El inventario: con uno ya hay a quién reservar, y es lo que se promete. */
   tutores: 1,
-  /** Tracción. Dos dígitos no impresionan a nadie; se espera a tres. */
-  clases: 100,
+  /** Antes 100 («dos dígitos no impresionan»). El cliente la pidió visible
+   *  desde ya en la reunión del 30-nov-2026, como se ve en dev. */
+  clases: 1,
   /** "1 país" no es un dato de alcance, es una confesión. */
   paises: 2,
 } as const;
