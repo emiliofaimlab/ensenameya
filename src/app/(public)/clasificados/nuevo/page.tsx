@@ -54,6 +54,8 @@ export default async function NuevoClasificadoPage({
 
   return (
     <PanelShell
+      // El menú del panel (Mis reservas, Salir…) no pinta nada ante un anónimo.
+      sidebar={Boolean(ctx.user)}
       title="Publica lo que quieres lograr"
       description="Los tutores de la categoría te escriben con una propuesta de clase lista para pagar. Sin datos personales: tu nombre no se publica."
     >
