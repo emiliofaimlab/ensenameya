@@ -170,13 +170,13 @@ queda `pending` (nunca `failed`). **Poner la variable es el despliegue.**
 | **Wise** (`lib/payments/wise-provider.ts`) | Paga. Cuatro pasos —presupuesto, alta del destinatario, transferencia y fondeo— con idempotencia por UUIDv5 de (payout, intento) y mapeo en `lib/payments/wise-mapeo.ts` (`npm run check:wise`). Alcanza los países de `payout_country_rules`, hoy **55**, por formato de cuenta (iban, swift, sort_code, aba…). **No paga a Venezuela**; Brasil está apagado a propósito (sus códigos de banco no encajan). ⚠️ El fondeo falla si la cuenta no tiene saldo — eso **no es un límite del diseño**: operaciones fondea las cuentas antes de cada ciclo, y el adaptador aguanta (`incoming_payment_waiting` + reintento) | `WISE_API_TOKEN`. `WISE_PRIVATE_KEY` es **opcional**: esta cuenta no está sujeta a SCA, y si algún día lo estuviera `wiseFetch` lo dice por su nombre en vez de morir con un 403 mudo |
 | **Correo** (`lib/email.ts` → **Resend**) | Plantillas y job listos; sin clave la cola ni se toca | `RESEND_API_KEY` |
 | **Daily** (`lib/daily.ts`) | Grabación contratada y **obligatoria** (RN-42 reformulada el 2-sep: se graba siempre y se avisa; por eso la casilla de la sala dice "Entiendo", no "Acepto"). ⚠️ **`enable_recording:"cloud"` solo enciende el BOTÓN, no graba**: quien arranca es `start_cloud_recording` en el token (`mintToken`); Daily no tiene propiedad de sala para esto. El nombre de sala se **lee** de `sessions.daily_room_name` — derivarlo otra vez es lo que hacía fallar a US-1802 en silencio. No hay tabla de grabaciones a propósito: se consultan a Daily en el momento | `DAILY_API_KEY` |
-| **Referral Factory** (`lib/referral-factory.ts`) | **Solo backend por API desde el 11-sep.** `/referidos` es una pantalla **nativa**, igual para alumno y tutor, que se pinta **entera desde nuestra base**: cero llamadas a RF al renderizar, y no por elegancia —RF tiene picos de más de 25 s—. **Y la atribución YA EXISTE**, que era el agujero de julio: `/referidos` da de alta al usuario como referidor (`POST users`) y guarda su código en `referral_memberships` → el usuario comparte `https://<origen>/?ref=<code>` —el enlace lo emitimos NOSOTROS, no RF— → el proxy lo guarda en la cookie `ey-ref` (30 días) → el alta lo aterriza en `profiles.referral_code` → el cron `/api/cron/referrals-sync` detecta la conversión y la manda a RF. **Tres campañas**: **50785** alumnos y **50784** tutores (visibles) y la vieja **50297** (`visible=false`). Se gestionan en **`/admin/referidos`**, ya no por variable de entorno | `REFERRAL_FACTORY_API_KEY` — **server-only, jamás `NEXT_PUBLIC_`**. Sin ella `/referidos` carga con «El programa de invitaciones todavía no está activo.» y el cron responde `sin-credencial` **con 200**. ⚠️ Ese 200 hace que el workflow de GitHub **salga en verde sin haber hecho nada**: fallo mudo de los de la regla de oro 11, y hay que saberlo. Las cuatro `NEXT_PUBLIC_REFERRAL_*` se retiraron: ya no las lee ninguna línea de `src/` |
+| **Referidos** (manuales) | **Referral Factory se RETIRÓ el 2-dic-2026** (el cliente canceló la cuenta). Ahora es todo a mano: en `/referidos` el usuario con sesión reporta a quién invitó (un formulario por rol, alumno o tutor) → fila en `referral_reports` (`20261202120000`) → el admin, en `/admin/referidos`, entrega el beneficio **fuera de la app** y lo marca «entregado» con una nota. No hay créditos automáticos. `referral_campaigns`, `referral_memberships` y `credits` se quedan por la historia. La cookie `ey-ref` sigue aterrizando `?ref=` de enlaces viejos en `profiles.referral_code` | Ninguna. ⚠️ Borrar `REFERRAL_FACTORY_API_KEY` de Vercel |
 | **Google Analytics 4** (`components/analitica/google-analytics.tsx`) | Mide. `gtag.js` por `next/script`, sin dependencia nueva. ⚠️ **La variable va SOLO en el entorno Production de Vercel**: en "All Environments" los previews y `npm run dev` entran en los mismos informes y GA4 no sabe separarlos después. ⚠️ Las navegaciones internas del App Router las cuenta **GA, no el código**, por "Enhanced measurement › page changes based on browser history events": si alguien lo apaga en la consola, los embudos se quedan en una página y **no hay nada en el repo que lo delate** | `NEXT_PUBLIC_GA_ID` |
 | **PostHog** (`instrumentation-client.ts`) | Mide producto. Arranca junto a Sentry, mismo fichero. `capture_pageview: "history_change"` —sin eso solo cuenta la primera carga— y `person_profiles: "identified_only"`, así que las personas las crea `PostHogIdentidad` al entrar a `(app)`, con el **id de Supabase y los roles, nunca el correo**. ⚠️ Esta clave **sí** puede ir en todos los entornos: cada evento lleva la propiedad `entorno`, que es por donde se filtra. 🔴 **El SESSION REPLAY viene ENCENDIDO por defecto y se queda encendido** (decisión de Jose, 22-sep): graba la pantalla del usuario y se enciende desde el PANEL de PostHog, no desde nuestro código, así que **nada en el repo lo delata** —se descubrió mirando las peticiones del navegador, `us.i.posthog.com/s/`—. Los `input` se enmascaran solos; **el chat NO**, porque es texto del DOM. Por eso la política de cookies lo declara: si alguien toca ese interruptor en el panel, el texto legal y el código dejan de coincidir **y ningún check puede verlo** | `NEXT_PUBLIC_POSTHOG_KEY` (+ `NEXT_PUBLIC_POSTHOG_HOST` si el proyecto es de la región EU — la clave **no funciona cruzada**) |
 | **Google Calendar** (`lib/google-calendar.ts`) | Escribe el evento **al instante** en el calendario de quien conecta su cuenta en `/account` (el feed suscribible sigue para Apple/Outlook y tarda 8-24 h). Lo dispara un trigger en `sessions`/`bookings` por `pg_net` → `/api/calendario/google/sync` (`20260925180000`). El id del evento **es** el de la sesión sin guiones: no hay tabla de correspondencias. El refresh token va **cifrado** con una clave derivada de `GOOGLE_CLIENT_SECRET`: rotarlo obliga a reconectar. ⚠️ `calendar.events.owned` es un permiso **sensible**: sin la verificación de Google, «app no verificada» y tope de 100 usuarios. ⚠️ `pg_net` no reintenta: un fallo queda en los logs de Vercel y se corrige en el siguiente cambio de la sesión | `GOOGLE_CLIENT_ID` + `GOOGLE_CLIENT_SECRET` (+ la URI `https://<origen>/api/calendario/google/callback` registrada en Google Cloud) |
 | **Google Search Console** (`app/robots.ts` · `app/sitemap.ts`) | Indexa, **desde el 22-sep**. Verificación por etiqueta HTML y no por TXT en el DNS: ese dominio lleva M365 tras Proofpoint y el correo no se toca. ⚠️ `robots.txt` se abre **solo en producción** (`VERCEL_ENV`); los previews siguen cerrados o compiten con el dominio bueno en el índice. Qué queda fuera lo dice `lib/seo.ts`, y lo vigila `npm run check:seo` | `NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION` |
 
-## Los jobs — siete endpoints y tres sitios
+## Los jobs — seis endpoints y tres sitios
 
 Todos exigen `CRON_SECRET` y fallan cerrado (503) sin ella.
 
@@ -187,11 +187,10 @@ Todos exigen `CRON_SECRET` y fallan cerrado (503) sin ella.
 | `/api/cron/refunds-process` | GitHub Actions | `7,22,37,52 * * * *` |
 | `/api/cron/payouts-process` | GitHub Actions | `13 * * * *` — **esto es dinero** |
 | `/api/cron/alertas-resumen` | GitHub Actions | `41 * * * *` |
-| `/api/cron/referrals-sync` | GitHub Actions | `0 * * * *` — ⚠️ sin `REFERRAL_FACTORY_API_KEY` responde `sin-credencial` **con 200** y el workflow sale en **verde sin haber hecho nada** |
-| `/api/cuenta/eliminar/barrido` | GitHub Actions | `37 5 * * *` — ⚠️ **no cuelga de `/api/cron/`**, al revés que sus cinco hermanas |
+| `/api/cuenta/eliminar/barrido` | GitHub Actions | `37 5 * * *` — ⚠️ **no cuelga de `/api/cron/`**, al revés que sus cuatro hermanas |
 
 ⚠️ **La cadencia de GitHub es una ficción** —y desde el 21-sep el correo ya no depende de ella,
-pero los otros cinco endpoints sí—. Medido sobre corridas reales: entrega **una cada
+pero los otros cuatro endpoints sí—. Medido sobre corridas reales: entrega **una cada
 2-6 horas**, no cada 5 minutos. Sigue siendo mejor que el único cron diario que permite Vercel
 Hobby —que es el motivo de que estén ahí—, pero no se puede planificar con "5 minutos".
 Medido otra vez el 16-sep contra la cola de dev: **78-134 minutos** entre encolar y entregar.
@@ -230,15 +229,15 @@ src/app/api/                  todo el código server-side (Route Handlers)
 src/app/api/pagos/checkout    abre el cobro por el riel que decide el país del ALUMNO
 src/app/api/webhooks/stripe   webhook firmado (cuerpo crudo, 400 si la firma falla)
 src/app/api/cron/             alertas-resumen · notifications-send · payouts-process
-                              · recordings-purge · referrals-sync · refunds-process
-src/app/(app)/referidos       «Invita y gana» NATIVA — se pinta desde nuestra base, RF
-                              solo por API (misma pantalla para alumno y tutor)
+                              · recordings-purge · refunds-process
+src/app/(app)/referidos       «Invita y gana» MANUAL — el usuario reporta a quién invitó
+                              (`referral_reports`); el admin lo resuelve
 src/app/(app)/academia      panel de la academia (A2/A3) — reglas propias en su CLAUDE.md;
                               guarda `requireAcademiaPropia()` en `src/lib/auth/academia.ts`
 src/app/(app)/admin/academias A2: alta, acuerdo, administrador (NTF-40), suspender y
                               aprobar cambios de perfil — todo por RPC `admin_*` (20261109150000)
-src/app/(app)/admin/referidos qué campañas de RF se ven y con qué texto (+ sus dos
-                              Route Handlers en `src/app/api/admin/referidos/`)
+src/app/(app)/admin/referidos cola de `referral_reports`: marcar beneficio entregado
+                              o descartar (el beneficio se da fuera de la app)
 src/app/(public)/terms|privacy|cookies  páginas legales (DD-06)
 src/proxy.ts                  refresco de sesión (convención Next 16)
 src/lib/auth/server.ts        getSessionContext() · requireUser() · requireRole()
@@ -253,15 +252,13 @@ src/lib/payments/             un adaptador por riel: stripe · dlocal · paypal 
 src/lib/payments/*-mapeo.ts   la parte PURA de tres de ellos (paypal, stripe-payout, wise),
                               con su comprobación al lado: `*-mapeo.check.ts`
 src/lib/policy.ts             reembolsos RN-37 (los legales leen de aquí)
-src/lib/referral-factory.ts   cliente de Referral Factory (server-only) — la CREDENCIAL
-                              es el interruptor; `src/lib/referral.ts` ya solo tiene
-                              la cookie `ey-ref`
+src/lib/referral.ts           solo la cookie `ey-ref` (Referral Factory se retiró el 2-dic)
 src/lib/company.ts            datos fiscales de la sociedad — fuente de verdad
 src/lib/database.types.ts     tipos generados (no editar a mano)
 supabase/migrations/          esquema versionado (fuente de verdad)
 supabase/seed/                sembrado de dev
 vercel.json                   Vercel Cron (purga de grabaciones)
-.github/workflows/            CI · migraciones a prod · SEIS relojes de cron
+.github/workflows/            CI · migraciones a prod · CINCO relojes de cron
 ```
 
 ## Rendimiento — lo que ya se aprendió a golpes
