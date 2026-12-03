@@ -121,8 +121,8 @@ export default async function HomePage() {
       <FeaturedProducts products={products.slice(0, 4)} />
       <HomeStats stats={stats} overlap={products.length > 0} />
 
-      {/* Clasificados · la demanda, justo después de las cifras. Solo con ≥ 1
-          activo; sin ninguno, `null`. */}
+      {/* Clasificados · la demanda, justo después de las cifras. Siempre
+          (3-dic): sin activos, invita a publicar el primero. */}
       <ClasificadosHome items={clasificados} />
 
       {/* Después de tutores y mentorías, y no antes: el visitante entra a

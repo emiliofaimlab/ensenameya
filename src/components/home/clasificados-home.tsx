@@ -30,8 +30,10 @@ export async function listClasificadosHome(): Promise<ClasificadoPublico[]> {
 }
 
 /**
- * Clasificados · bloque del home. Sin ninguno activo no se pinta, como
- * `HomeAcademies`: una sección vacía es peor que ninguna sección.
+ * Clasificados · bloque del home. Se pinta SIEMPRE desde el 3-dic (Vero, tras la
+ * reunión del 30-nov): antes se escondía sin clasificados activos y en prod,
+ * sin ninguno, la sección «desaparecía». Vacía, la columna derecha invita a
+ * publicar el primero.
  *
  * 27-nov · «pasa desapercibido»: deja de ser una fila más de tarjetas y pasa a
  * un panel melocotón (el mismo `#ffe5cc` de `trust.tsx`) con la llamada a la
@@ -39,8 +41,6 @@ export async function listClasificadosHome(): Promise<ClasificadoPublico[]> {
  * izquierda y tres clasificados a la derecha.
  */
 export function ClasificadosHome({ items }: { items: ClasificadoPublico[] }) {
-  if (items.length === 0) return null;
-
   return (
     <Container>
       <Section>
@@ -75,13 +75,24 @@ export function ClasificadosHome({ items }: { items: ClasificadoPublico[] }) {
             </div>
           </div>
 
-          <ul className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
-            {items.slice(0, 3).map((c, i) => (
-              <li key={c.id} className={i === 2 ? "sm:hidden xl:block" : undefined}>
-                <ClasificadoCard c={c} />
-              </li>
-            ))}
-          </ul>
+          {items.length === 0 ? (
+            <div className="flex flex-col items-center justify-center gap-2 rounded-[16px] border border-dashed border-[#f5b07a] bg-card/70 p-8 text-center">
+              <MegaphoneIcon className="size-7 text-primary" aria-hidden />
+              <p className="text-lg font-semibold text-[#19191f]">Sé el primero en publicar</p>
+              <p className="max-w-sm text-[14px] text-pretty text-[#474747]">
+                Cuéntanos qué quieres aprender y en qué horario: los tutores de esa categoría te
+                escriben con su propuesta. No necesitas cuenta para empezar.
+              </p>
+            </div>
+          ) : (
+            <ul className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
+              {items.slice(0, 3).map((c, i) => (
+                <li key={c.id} className={i === 2 ? "sm:hidden xl:block" : undefined}>
+                  <ClasificadoCard c={c} />
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
       </Section>
     </Container>
