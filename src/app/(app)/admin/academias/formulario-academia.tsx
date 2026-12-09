@@ -47,6 +47,9 @@ export function FormularioAcademia({ id, inicial }: { id: string | null; inicial
   const router = useRouter();
   const [d, setD] = useState(inicial);
   const [busy, setBusy] = useState(false);
+  // L1 · A2 · el administrador se nombra EN EL MISMO alta (solo al crear: en la
+  // ficha lo cambia «Permisos»). Opcional: sin él la academia nace en borrador.
+  const [adminEmail, setAdminEmail] = useState("");
   const set = (k: keyof DatosAcademia) => (e: { target: { value: string } }) =>
     setD((x) => ({ ...x, [k]: e.target.value }));
 
@@ -74,9 +77,48 @@ export function FormularioAcademia({ id, inicial }: { id: string | null; inicial
       );
       return;
     }
-    toast.success("Academia guardada.");
-    if (id) router.refresh();
-    else router.push(`/admin/academias/${data}`);
+    if (id) {
+      toast.success("Academia guardada.");
+      router.refresh();
+      return;
+    }
+
+    const correo = adminEmail.trim();
+    if (!correo) {
+      toast.success("Academia creada en borrador.");
+      router.push(`/admin/academias/${data}`);
+      return;
+    }
+
+    // Segundo paso: la MISMA ruta que usa la ficha (RPC + NTF-40). La academia
+    // ya existe: si esto falla no se deshace, se abre su ficha con el aviso y
+    // el campo de «Permisos» para reintentar.
+    setBusy(true);
+    const res = await fetch("/api/admin/academias/administrador", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ academyId: data, email: correo }),
+    }).catch(() => null);
+    const body = (await res?.json().catch(() => ({}))) as { error?: string; resultado?: string; correo?: string } | undefined;
+    setBusy(false);
+    if (!res?.ok) {
+      toast.error(
+        `La academia se creó, pero no se pudo nombrar al administrador: ${body?.error ?? "error de conexión"}. Vuelve a intentarlo en «Permisos».`,
+        { duration: 12_000 },
+      );
+      router.push(`/admin/academias/${data}?administrador=fallo#administrador`);
+      return;
+    }
+    const aviso =
+      body?.correo === "enviado" ? " Le enviamos el correo."
+      : body?.correo === "fallo" ? " ⚠️ El correo no salió: avísale tú."
+      : " (Sin correo configurado en este entorno.)";
+    toast.success(
+      (body?.resultado === "vinculado"
+        ? "Academia creada y administrador vinculado."
+        : "Academia creada. Queda en borrador hasta que el administrador acepte la invitación.") + aviso,
+    );
+    router.push(`/admin/academias/${data}`);
   }
 
   const campo = (k: keyof DatosAcademia, label: string, props: React.ComponentProps<typeof Input> = {}) => (
@@ -133,6 +175,25 @@ export function FormularioAcademia({ id, inicial }: { id: string | null; inicial
           <Textarea id="agreement_notes" rows={3} value={d.agreement_notes} onChange={set("agreement_notes")} />
         </div>
       </fieldset>
+
+      {id ? null : (
+        <fieldset className="grid gap-4 sm:grid-cols-2">
+          <legend className="mb-2 text-[15px] font-semibold">Administrador</legend>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="admin_email">Correo del administrador (opcional)</Label>
+            <Input
+              id="admin_email"
+              type="email"
+              value={adminEmail}
+              onChange={(e) => setAdminEmail(e.target.value)}
+              placeholder="correo@academia.com"
+            />
+          </div>
+          <p className="self-end pb-2 text-[#6b6b6b]">
+            Si ya tiene cuenta, queda vinculado y la academia pasa a activa. Si no, le llega la invitación y la academia queda en borrador hasta que la acepte.
+          </p>
+        </fieldset>
+      )}
 
       <Button type="submit" disabled={busy}>
         {id ? "Guardar cambios" : "Crear academia"}

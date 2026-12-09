@@ -749,13 +749,22 @@ export function ProductForm({
     // en cuanto existe, ya no — de ahí lo de abajo.
     let productId = product?.id ?? undefined;
     if (isEdit) {
-      const { error } = await supabase
+      // L1 · RA-05 · la RLS niega en silencio (0 filas, sin `error`) el UPDATE
+      // de una oferta de academia: sin contar filas, «Guardado» sería mentira.
+      const { data: tocadas, error } = await supabase
         .from("products")
         .update(row)
-        .eq("id", productId!);
+        .eq("id", productId!)
+        .select("id");
       if (error) {
         await retirar();
         return fail(error.message, pasoDelError(error.message, pasos));
+      }
+      if (!tocadas?.length) {
+        await retirar();
+        return fail(
+          "No se guardó: esta mentoría ya no se puede editar desde aquí (la gestiona su academia).",
+        );
       }
       // Reconciliar categorías: borrar todas y reinsertar las elegidas.
       await supabase
@@ -851,12 +860,14 @@ export function ProductForm({
     // RG-01 (24-oct) · una grupal se publica como cualquier mentoría: sin
     // fechas (las elige el primer alumno). `publicar_clase_grupal` se borró.
     if (publishAfter) {
-      const { error: pubErr } = await supabase
+      const { data: publicadas, error: pubErr } = await supabase
         .from("products")
         .update({ status: "active" })
-        .eq("id", productId!);
-      // Guardado sí, publicado no (p. ej. el guard RN-23 de BD): se dice tal cual.
-      if (pubErr) aMedias.push("la publicación (sigue como borrador)");
+        .eq("id", productId!)
+        .select("id");
+      // Guardado sí, publicado no (p. ej. el guard RN-23 de BD, o la RLS de
+      // RA-05 que niega con 0 filas y sin error): se dice tal cual.
+      if (pubErr || !publicadas?.length) aMedias.push("la publicación (sigue como borrador)");
     }
 
     if (aMedias.length > 0) {

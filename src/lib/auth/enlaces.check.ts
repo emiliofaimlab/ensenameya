@@ -29,10 +29,14 @@ import { join, relative } from "node:path";
 
 /** Primer segmento de cada ruta que vive bajo un layout con guarda. */
 const GUARDADAS = [
-  "account", "admin", "agendar", "app", "chat", "onboarding",
+  "academia", "account", "admin", "agendar", "app", "chat", "onboarding",
   "pagos", "pedidos", "referidos", "regalar", "reservar", "reservas",
   "room", "tutor",
 ];
+// `academia` (el portal, A3) y no `academias` (la página PÚBLICA de cada una):
+// el `(?![A-Za-z0-9-])` de abajo separa las dos igual que `/tutor` de `/tutores`.
+// Su puerta (`requireAcademiaPropia`) redirige a quien no es dueño, así que un
+// enlace a pelo desde lo público es exactamente la forma del blanco.
 // `regalar` cubre las cinco pantallas del regalo, las de `(app)` y la de pago
 // —`/regalar/<creditId>/pagar` vive en `(checkout)`—. Entra en la lista por lo
 // mismo que `pedidos` y `reservas`: el grupo de rutas no guarda nada, guarda la

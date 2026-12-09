@@ -137,6 +137,13 @@ export async function sendEmail(opts: {
    * mantener sincronizada.
    */
   baja?: boolean;
+  /**
+   * `Idempotency-Key` de Resend: con la misma clave en 24 h no se envía otra
+   * vez (responde lo mismo que la primera; con otro cuerpo, 409). Lo usan los
+   * correos que NO pasan por la cola —NTF-41/42, `lib/academias/invitaciones.ts`—
+   * y que por eso no tienen el `idempotency_key` de `notifications`. Máx. 256.
+   */
+  idempotencyKey?: string;
 }): Promise<EmailResult> {
   const key = process.env.RESEND_API_KEY;
   if (!key) return { ok: false, retriable: true, error: "RESEND_API_KEY no configurada" };
@@ -145,7 +152,11 @@ export async function sendEmail(opts: {
   try {
     res = await fetch(API, {
       method: "POST",
-      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+      headers: {
+        Authorization: `Bearer ${key}`,
+        "Content-Type": "application/json",
+        ...(opts.idempotencyKey ? { "Idempotency-Key": opts.idempotencyKey.slice(0, 256) } : {}),
+      },
       body: JSON.stringify({
         from: from(),
         to: [opts.to],

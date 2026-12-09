@@ -4,6 +4,7 @@ import { requireTutorProfile } from "@/lib/auth/tutor";
 import { createClient } from "@/lib/supabase/server";
 import { parseRequirements } from "@/lib/product-requirements";
 import { TutorShell } from "@/components/layout/tutor-shell";
+import { PanelCard, StatusPill } from "@/components/layout/panel-shell";
 import { ProductForm } from "../../product-form";
 
 export const metadata = { title: "Editar mentoría · Enséñame Ya" };
@@ -29,7 +30,7 @@ export default async function EditProductPage({
       supabase
         .from("products")
         .select(
-          "id, title, description, outcome, pricing_model, price_amount, session_duration_min, start_time_increment_min, package_num_sessions, image_path, faqs, requirements, level, language, auto_accept_bookings, capacity, min_seats, product_categories(category_id)",
+          "id, title, description, outcome, pricing_model, price_amount, session_duration_min, start_time_increment_min, package_num_sessions, image_path, faqs, requirements, level, language, auto_accept_bookings, capacity, min_seats, academy_id, academia:academies!products_academy_id_fkey(name), product_categories(category_id)",
         )
         .eq("id", id)
         .eq("tutor_id", userId)
@@ -77,6 +78,33 @@ export default async function EditProductPage({
     ]);
 
   if (!product) notFound();
+
+  // L1 · RA-05 · una oferta de academia la escribe la academia, no el tutor:
+  // la RLS niega el UPDATE con 0 filas, así que el formulario «guardaría» en
+  // falso. Se dice quién la gestiona en vez de abrirlo.
+  if (product.academy_id) {
+    return (
+      <TutorShell
+        userId={userId}
+        title="Editar mentoría"
+        description={product.title}
+        back={{ href: "/tutor/products", label: "Volver a mis mentorías" }}
+      >
+        <PanelCard className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <p className="text-sm font-semibold text-[#19191f]">
+              Gestionada por {product.academia?.name ?? "tu academia"}
+            </p>
+            <p className="mt-0.5 text-[12.5px] text-[#6b6b6b]">
+              El precio, el contenido y el estado de esta mentoría los decide tu
+              academia. Si hay que cambiar algo, pídeselo a ella.
+            </p>
+          </div>
+          <StatusPill tone="blue">De tu academia</StatusPill>
+        </PanelCard>
+      </TutorShell>
+    );
+  }
 
   return (
     <TutorShell

@@ -26,6 +26,11 @@ export function toHeaderUser(
      *  el onboarding a medias, y `/app` redirige desde el servidor: pantalla en
      *  blanco. Ver `destinoDeAsistente`. */
     onboardingComplete?: boolean;
+    /** Dueño de una academia no suspendida (`tengoAcademia()`, resuelto en
+     *  servidor). Con él, el «Panel» de quien SOLO administra una academia
+     *  lleva a `/academia` (D-1). Las superficies que no lo pasan siguen
+     *  apuntando a `/app`, que para esa persona renderiza sin redirigir. */
+    academia?: boolean;
   } = {},
 ): HeaderUser | null {
   if (!user) return null;
@@ -41,7 +46,7 @@ export function toHeaderUser(
     email: user.email ?? "",
     name: profile.fullName?.trim() || metaName?.trim() || null,
     avatarUrl: storageUrl("avatars", profile.avatarPath),
-    homeHref: asistente ?? pickHome(roles),
+    homeHref: asistente ?? pickHome(roles, { academia: profile.academia }),
     homeHrefs: asistente
       ? {}
       : {

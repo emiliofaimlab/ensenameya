@@ -298,6 +298,39 @@ function alTutor(x: Ctx): boolean {
   return x.p?.para === "tutor";
 }
 
+// ── Academias (L1 · NTF-41 a NTF-44 y NTF-48) ───────────────────────────────
+
+/** El nombre de la academia, si el payload lo trae. "" si no. */
+function academiaDe(x: Ctx): string {
+  const a = x.p?.academia;
+  return typeof a === "string" ? a.trim() : "";
+}
+
+/**
+ * `academy_members.token` (`gen_random_bytes(24)` en hex). Solo se acepta hex:
+ * va dentro de un `href` y no hay otra forma de que algo raro se cuele ahí.
+ */
+function tokenDe(x: Ctx): string | null {
+  const t = x.p?.token;
+  return typeof t === "string" && /^[0-9a-f]{16,128}$/.test(t) ? t : null;
+}
+
+/**
+ * NTF-41/42 · el enlace del registro. Lleva el TOKEN de la invitación y no el
+ * correo: el correo es un dato personal y en la URL acabaría en los registros
+ * de Vercel, GA4 y PostHog (mismo criterio que `signup-form.tsx`, que lo pasa
+ * por `sessionStorage`). `/signup` resuelve el token en servidor para dejar el
+ * correo escrito. Ya escapado para ir en un `href`.
+ */
+function enlaceRegistro(x: Ctx, opts: { next?: string; intent?: "tutor" }): string {
+  const q = new URLSearchParams();
+  if (opts.next) q.set("next", opts.next);
+  if (opts.intent) q.set("intent", opts.intent);
+  const t = tokenDe(x);
+  if (t) q.set("invitacion", t);
+  return esc(`${x.base}/signup?${q.toString()}`);
+}
+
 const PLANTILLAS: Record<string, (x: Ctx) => Plantilla> = {
   // ══ A · Cuenta y acceso ═══════════════════════════════════════════════════
   //
@@ -475,6 +508,188 @@ const PLANTILLAS: Record<string, (x: Ctx) => Plantilla> = {
           "Entra o crea tu cuenta <strong>con esta misma dirección de correo</strong> para gestionar tutores, horarios, ofertas y alumnos.",
         ),
         boton("Ir a mi academia", x.url),
+      ],
+    };
+  },
+
+  /**
+   * NTF-41 · una academia invita a un tutor (A3, RA-03/04).
+   *
+   * ⚠️ NO VA POR LA COLA, como NTF-40: el invitado puede no tener cuenta. Lo
+   * manda `enviarInvitacionTutor` (`lib/academias/invitaciones.ts`) con
+   * `{ academia, token }`. El alta con `intent=tutor` lleva al asistente del
+   * tutor; la invitación aterriza sola al confirmar el correo
+   * (`aterrizar_invitaciones_academia`, 20261209160200) y deja el perfil en
+   * revisión de identidad (RA-04): por eso el correo no promete «ya puedes dar
+   * clases».
+   */
+  academy_tutor_invited: (x) => {
+    const academia = academiaDe(x);
+    return {
+      asunto: academia
+        ? `${academia} te invita a dar clases en Enséñame Ya`
+        : "Una academia te invita a dar clases en Enséñame Ya",
+      familia: "clase",
+      epigrafe: "Academias",
+      titulo: "Te invitaron a enseñar",
+      preheader: "Crea tu cuenta con este correo para unirte a la academia.",
+      motivo: "Recibes este correo porque una academia de Enséñame Ya te invitó como tutor.",
+      cuerpo: [
+        parrafo(
+          academia
+            ? `<strong>${esc(academia)}</strong> te invitó a dar clases con ella en Enséñame Ya.`
+            : "Una academia te invitó a dar clases con ella en Enséñame Ya.",
+        ),
+        pasos([
+          ["Crea tu cuenta", "Con esta misma dirección de correo: así sabemos que la invitación es tuya."],
+          ["Verificamos tu identidad", "Revisamos solo tu identidad: de lo demás se encarga la academia."],
+          ["Empiezas a enseñar", "Cuando la aprobemos, ya puedes dar clases con la academia."],
+        ]),
+        boton("Crear mi cuenta", enlaceRegistro(x, { intent: "tutor" })),
+      ],
+    };
+  },
+
+  /**
+   * NTF-42 · una academia invita a un alumno SIN cuenta (A3, RA-25).
+   *
+   * ⚠️ NO VA POR LA COLA: lo manda `enviarInvitacionAlumno`. Al registrarse con
+   * este correo queda en la lista solo (`aterrizar_invitaciones_academia`) y el
+   * `next` lo deja en «Mis academias».
+   */
+  academy_student_invited: (x) => {
+    const academia = academiaDe(x);
+    return {
+      asunto: academia
+        ? `${academia} te invita a Enséñame Ya`
+        : "Una academia te invita a Enséñame Ya",
+      familia: "clase",
+      epigrafe: "Academias",
+      titulo: "Te invitaron a una academia",
+      preheader: "Crea tu cuenta con este correo y verás sus mentorías.",
+      motivo: "Recibes este correo porque una academia de Enséñame Ya te agregó a su lista de alumnos.",
+      cuerpo: [
+        parrafo(
+          academia
+            ? `<strong>${esc(academia)}</strong> te agregó a su lista de alumnos en Enséñame Ya.`
+            : "Una academia te agregó a su lista de alumnos en Enséñame Ya.",
+        ),
+        parrafo(
+          "Crea tu cuenta <strong>con esta misma dirección de correo</strong> y verás sus mentorías, también las que son solo para sus alumnos.",
+        ),
+        boton("Crear mi cuenta", enlaceRegistro(x, { next: "/mis-academias" })),
+      ],
+    };
+  },
+
+  /**
+   * NTF-43 · una academia agrega a su lista a un alumno CON cuenta (RA-25).
+   * La encola `academia_invitar_alumnos` (20261209160100) con
+   * `{ academy_id, member_id }`: el nombre de la academia no viaja todavía, así
+   * que el texto se sostiene sin él.
+   */
+  academy_student_added: (x) => {
+    const academia = academiaDe(x);
+    return {
+      asunto: academia
+        ? `${academia} te agregó a su lista de alumnos`
+        : "Una academia te agregó a su lista de alumnos",
+      familia: "clase",
+      epigrafe: "Academias",
+      titulo: "Ya eres alumno de la academia",
+      preheader: "Ya puedes ver y reservar sus mentorías.",
+      motivo: "Recibes este correo porque una academia de Enséñame Ya te agregó a su lista de alumnos.",
+      cuerpo: [
+        parrafo(
+          academia
+            ? `<strong>${esc(academia)}</strong> te agregó a su lista de alumnos.`
+            : "Una academia te agregó a su lista de alumnos.",
+        ),
+        parrafo("Ya puedes ver y reservar sus mentorías, también las que son solo para sus alumnos."),
+        boton("Ver mis academias", x.url),
+      ],
+    };
+  },
+
+  /**
+   * NTF-44 · EY resolvió los cambios del perfil de la academia (RA-06). Dos
+   * plantillas y no una con `aprobado` en el payload, como `tutor_review_result`
+   * pero con su línea de campana propia cada una. Las encola
+   * `admin_resolver_cambios_academia` (20261209160400) con
+   * `{ academy_id, academia, motivo? }`.
+   */
+  academy_profile_approved: (x) => {
+    const academia = academiaDe(x);
+    return {
+      asunto: "Aprobamos los cambios del perfil de tu academia",
+      familia: "ok",
+      epigrafe: "Perfil aprobado",
+      titulo: "Tu perfil ya está publicado",
+      preheader: "Los cambios que propusiste ya se ven en la página de tu academia.",
+      motivo: "Recibes este correo porque administras una academia en Enséñame Ya.",
+      cuerpo: [
+        parrafo(
+          academia
+            ? `Revisamos los cambios del perfil de <strong>${esc(academia)}</strong> y <strong>los aprobamos</strong>. Ya se ven en su página pública.`
+            : "Revisamos los cambios del perfil de tu academia y <strong>los aprobamos</strong>. Ya se ven en su página pública.",
+        ),
+        boton("Ver el perfil", x.url),
+      ],
+    };
+  },
+
+  academy_profile_rejected: (x) => {
+    const motivo = typeof x.p?.motivo === "string" ? x.p.motivo.trim() : "";
+    return {
+      asunto: "Revisamos los cambios del perfil de tu academia",
+      familia: "alerta",
+      epigrafe: "Perfil revisado",
+      titulo: "Por ahora no podemos aprobarlos",
+      preheader: "Hay algo que corregir. Puedes volver a proponerlos.",
+      motivo: "Recibes este correo porque administras una academia en Enséñame Ya.",
+      cuerpo: [
+        parrafo(
+          "Revisamos los cambios que propusiste para el perfil de tu academia y todavía no podemos aprobarlos. Tu página pública sigue como estaba.",
+        ),
+        // Lo escribe un administrador: se escapa antes de entrar al HTML.
+        caja(
+          motivo
+            ? esc(motivo).replace(/\n/g, "<br>")
+            : "En el perfil de tu academia está el motivo y lo que puedes corregir.",
+          "alerta",
+          "Qué hay que corregir",
+        ),
+        boton("Corregir el perfil", x.url),
+      ],
+    };
+  },
+
+  /**
+   * NTF-48 · un tutor salió de la academia y dejó reservas «Sin tutor» (RA-17).
+   * La encola `academia_baja_tutor` (20261209160100) al `owner_id` con
+   * `{ academy_id, tutor_id, reservas }`.
+   */
+  academy_tutor_left: (x) => {
+    const n = typeof x.p?.reservas === "number" && x.p.reservas > 0 ? x.p.reservas : null;
+    const cuantas =
+      n === null
+        ? "Hay reservas con clases por delante que quedaron"
+        : n === 1
+          ? "Hay 1 reserva con clases por delante que quedó"
+          : `Hay ${n} reservas con clases por delante que quedaron`;
+    return {
+      asunto: n === 1 ? "Una reserva se quedó sin tutor" : "Hay reservas sin tutor en tu academia",
+      familia: "alerta",
+      epigrafe: "Academias",
+      titulo: "Reservas por reasignar",
+      preheader: "Un tutor salió de tu academia. Asigna otro a sus reservas.",
+      motivo: "Recibes este correo porque administras una academia en Enséñame Ya.",
+      cuerpo: [
+        parrafo(
+          `Un tutor salió de tu academia. ${cuantas} <strong>«Sin tutor»</strong>.`,
+        ),
+        parrafo("Asígnales otro tutor para que las clases sigan en pie."),
+        boton("Reasignar reservas", x.url),
       ],
     };
   },

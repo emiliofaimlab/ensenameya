@@ -43,6 +43,19 @@ import { PanelCounter } from "@/components/layout/panel-controls";
    adelante del navegador funcionan solos.
    ────────────────────────────────────────────────────────────────────────── */
 
+/**
+ * La URL del chip conservando el resto de la query: el portal de la academia
+ * lleva `?a=<id>` en el modo «Ver como» del admin de EY, y reconstruirla solo
+ * con `?f=` lo sacaba del portal al recargar (PLAN-CIERRE-ACADEMIAS, L1).
+ */
+function urlDe(base: string, f: string | null): string {
+  const q = new URLSearchParams(window.location.search);
+  if (f) q.set("f", f);
+  else q.delete("f");
+  const s = q.toString();
+  return s ? `${base}?${s}` : base;
+}
+
 export type ChipDeFiltro = {
   id: string;
   label: string;
@@ -112,13 +125,7 @@ export function PanelFiltro({
                 // `aria-pressed` y no `aria-current="page"`: esto ya no navega
                 // a ninguna página, es un interruptor.
                 aria-pressed={on}
-                onClick={() =>
-                  history.pushState(
-                    null,
-                    "",
-                    x.id === chips[0].id ? base : `${base}?f=${x.id}`,
-                  )
-                }
+                onClick={() => history.pushState(null, "", urlDe(base, x.id === chips[0].id ? null : x.id))}
                 className={cn(
                   "inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full border px-4 text-[13px] transition-colors",
                   on

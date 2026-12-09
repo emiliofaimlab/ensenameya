@@ -34,6 +34,12 @@ export type PanelShellProps = {
    */
   badges?: Record<string, number>;
   /**
+   * Query que el menú pega a todos sus enlaces (sin `?`). Solo la usa el portal
+   * de la academia en «Ver como» (`a=<id>`, `AcademiaShell`); el resto de
+   * paneles no la pasan y su menú no cambia.
+   */
+  hrefQuery?: string;
+  /**
    * ⚠️ `false` = pantalla del área con sesión **sin menú lateral**, con el mismo
    * ancho, el mismo aire y el mismo fondo que las demás.
    *
@@ -67,6 +73,7 @@ export type PanelShellProps = {
 export function PanelShell({
   items,
   badges,
+  hrefQuery,
   sidebar = true,
   back,
   title,
@@ -118,7 +125,9 @@ export function PanelShell({
                   "md:grid-cols-[168px_1fr] md:gap-4 lg:grid-cols-[232px_1fr] lg:gap-6"),
           )}
         >
-          {sidebar ? <AppSidebar items={items} badges={badges} /> : null}
+          {sidebar ? (
+            <AppSidebar items={items} badges={badges} hrefQuery={hrefQuery} />
+          ) : null}
           {/* ⚠️ `min-w-0` NO es decoración, y quitarlo rompe la página entera.
               Un hijo de grid nace con `min-width: auto`, o sea que se niega a
               encogerse por debajo del ancho INTRÍNSECO de su contenido. En

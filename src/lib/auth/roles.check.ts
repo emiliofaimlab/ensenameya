@@ -12,6 +12,7 @@ import assert from "node:assert/strict";
 import {
   safeNext,
   pickHome,
+  ACADEMIA_HOME,
   destinoDeAsistente,
   ROLE_HOME,
   type AppRole,
@@ -69,6 +70,13 @@ assert.equal(pickHome(R("alumno", "tutor", "admin")), ROLE_HOME.admin);
 // así que sin `esTutor` cae al panel de alumno. Ése era el bug.
 assert.equal(pickHome(R("alumno")), ROLE_HOME.alumno);
 assert.equal(pickHome(R("alumno"), { esTutor: true }), ROLE_HOME.tutor);
+// D-1 (PLAN-CIERRE-ACADEMIAS): el dueño de una academia entra a su portal, pero
+// no le quita el destino a nadie más: admin y tutor siguen ganando, y la cookie
+// del último panel también.
+assert.equal(pickHome(R("alumno"), { academia: true }), ACADEMIA_HOME);
+assert.equal(pickHome(R("alumno", "admin"), { academia: true }), ROLE_HOME.admin);
+assert.equal(pickHome(R("alumno"), { academia: true, esTutor: true }), ROLE_HOME.tutor);
+assert.equal(pickHome(R("alumno"), { academia: true, panel: "alumno" }), ROLE_HOME.alumno);
 
 // La cookie del último panel manda sobre el rango, pero solo si el rol lo
 // permite: una cookie manipulada no abre nada.

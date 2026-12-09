@@ -3,6 +3,7 @@ import "server-only";
 import { getSessionContext } from "@/lib/auth/server";
 import { hasTutorProfile } from "@/lib/auth/tutor";
 import { destinoDeAsistente, pickHome, ROLE_HOME } from "@/lib/auth/roles";
+import { tengoAcademia } from "@/lib/auth/academia";
 
 /**
  * N-01 · Qué debe ofrecer un CTA público según quién lo esté mirando.
@@ -57,7 +58,9 @@ export async function getVisitorState(): Promise<VisitorState> {
     return { anonimo: false, homeHref: pendiente, teachHref: pendiente };
   }
 
-  const homeHref = pickHome(roles);
+  // D-1 (PLAN-CIERRE-ACADEMIAS): el dueño de una academia va a su portal.
+  // `tengoAcademia` está memoizada por petición y no lanza.
+  const homeHref = pickHome(roles, { academia: await tengoAcademia() });
 
   // Con el rol ya concedido no hace falta preguntar por el perfil: tenerlo es
   // condición previa a que el admin lo apruebe.

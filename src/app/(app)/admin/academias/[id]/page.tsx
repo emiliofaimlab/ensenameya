@@ -13,9 +13,16 @@ import { AccionesAcademia } from "./acciones-academia";
 export const metadata = { title: "Academia · Admin · Enséñame Ya" };
 
 /** A2 · editar, permisos, aprobación pendiente y «Ver como la academia». */
-export default async function AdminAcademiaPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function AdminAcademiaPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  /** `?administrador=fallo`: viene del alta, que creó la academia pero no pudo nombrarlo. */
+  searchParams: Promise<{ administrador?: string }>;
+}) {
   await requireRole("admin");
-  const [{ id }, todas] = await Promise.all([params, leerAcademias()]);
+  const [{ id }, { administrador: alta }, todas] = await Promise.all([params, searchParams, leerAcademias()]);
   const a = todas.find((x) => x.id === id);
   if (!a) notFound();
 
@@ -50,7 +57,15 @@ export default async function AdminAcademiaPage({ params }: { params: Promise<{ 
         </PanelCard>
       ) : null}
 
-      <PanelCard>
+      {alta === "fallo" && !a.owner_id && !a.invited_email ? (
+        <PanelCard className="border-[1.5px] border-[#f0bfbf] bg-[#fff8f8]">
+          <p className="text-[13px] text-[#404040]">
+            La academia se creó, pero no se pudo nombrar a su administrador. Escribe su correo otra vez en «Permisos».
+          </p>
+        </PanelCard>
+      ) : null}
+
+      <PanelCard id="administrador">
         <PanelCardTitle>Permisos</PanelCardTitle>
         <div className="mt-3">
           <AccionesAcademia

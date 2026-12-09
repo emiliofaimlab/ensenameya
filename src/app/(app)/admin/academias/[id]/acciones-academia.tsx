@@ -43,7 +43,11 @@ export function AccionesAcademia({ id, status, administrador, invitado }: Props)
       : body.correo === "fallo" ? " ⚠️ El correo no salió: avísale tú."
       : " (Sin correo configurado en este entorno.)";
     toast.success(
-      (body.resultado === "vinculado" ? "Administrador vinculado." : "Invitación creada: la academia queda en borrador hasta que la acepte.") + aviso,
+      (body.resultado === "vinculado"
+        ? "Administrador vinculado."
+        : administrador
+          ? "Invitación creada: el administrador actual sigue hasta que la acepte."
+          : "Invitación creada: la academia queda en borrador hasta que la acepte.") + aviso,
     );
     setEmail("");
     router.refresh();
@@ -71,10 +75,16 @@ export function AccionesAcademia({ id, status, administrador, invitado }: Props)
   return (
     <div className="space-y-5 text-[13px]">
       <form onSubmit={nombrar} className="space-y-2">
+        {/* L1 · el actual sigue hasta que el invitado acepta: los dos a la vista. */}
         <p>
-          Administrador: <strong>{administrador ?? "sin administrador"}</strong>
-          {invitado ? <span className="text-[#6b6b6b]"> · invitación pendiente a {invitado}</span> : null}
+          Administrador actual: <strong>{administrador ?? "sin administrador"}</strong>
         </p>
+        {invitado ? (
+          <p className="text-[#6b6b6b]">
+            Invitación pendiente a <strong>{invitado}</strong>
+            {administrador ? ". El actual sigue hasta que la acepte." : "."}
+          </p>
+        ) : null}
         <Label htmlFor="admin-email">{administrador || invitado ? "Cambiar de administrador" : "Nombrar administrador"}</Label>
         <div className="flex flex-wrap gap-2">
           <Input

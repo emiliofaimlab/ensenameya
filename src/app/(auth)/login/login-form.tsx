@@ -99,6 +99,7 @@ export function LoginForm({
       { data: rolesData, error: errRoles },
       { data: tutorProfile, error: errTutor },
       { data: perfil, error: errPerfil },
+      { data: academia, error: errAcademia },
     ] = await Promise.all([
       // ⚠️ Este `.eq()` tampoco sobra: `has_role('admin')` deja a un admin LEER
       // `user_roles` entera, así que sin filtro esto traía los roles de todo el
@@ -115,6 +116,8 @@ export function LoginForm({
         .select("onboarding_complete")
         .eq("id", data.user.id)
         .maybeSingle(),
+      // D-1 (PLAN-CIERRE-ACADEMIAS): el dueño de una academia entra a su portal.
+      supabase.rpc("mi_academia"),
     ]);
     // Regla de oro 10: sin esto, un fallo de la consulta de roles es
     // indistinguible de «solo es alumno» y nadie se entera.
@@ -124,6 +127,8 @@ export function LoginForm({
       console.error("[login] tutor_profiles", errTutor.code, errTutor.message);
     if (errPerfil)
       console.error("[login] perfil", errPerfil.code, errPerfil.message);
+    if (errAcademia)
+      console.error("[login] academia", errAcademia.code, errAcademia.message);
 
     const roles = (rolesData ?? []).map((r) => r.role as AppRole);
 
@@ -167,6 +172,7 @@ export function LoginForm({
       destino = pickHome(roles, {
         esTutor: Boolean(tutorProfile),
         panel: panelDeCookie(),
+        academia: Boolean(academia),
       });
     }
     window.location.replace(destino);

@@ -310,6 +310,7 @@ export function CallbackStatus({
           { data: roleRows, error: errRoles },
           { data: tutorProfile, error: errTutor },
           { data: perfil, error: errPerfil },
+          { data: academia, error: errAcademia },
         ] = await Promise.all([
           // ⚠️ Este `.eq()` tampoco es decorativo: `has_role('admin')` deja a
           // un admin LEER la tabla entera, así que sin filtro esto traía los
@@ -325,6 +326,8 @@ export function CallbackStatus({
             .select("onboarding_complete")
             .eq("id", user.id)
             .maybeSingle(),
+          // D-1 (PLAN-CIERRE-ACADEMIAS): el dueño de una academia entra a su portal.
+          supabase.rpc("mi_academia"),
         ]);
         // ⚠️ Regla de oro 10 otra vez, y aquí la mentira es cara: un fallo de
         // la consulta de roles es indistinguible de «esta persona solo es
@@ -341,6 +344,13 @@ export function CallbackStatus({
         }
         if (errPerfil) {
           console.error("[callback] perfil", errPerfil.code, errPerfil.message);
+        }
+        if (errAcademia) {
+          console.error(
+            "[callback] academia",
+            errAcademia.code,
+            errAcademia.message,
+          );
         }
 
         /*
@@ -408,6 +418,7 @@ export function CallbackStatus({
               // El último panel de este navegador (`ey-panel`), que ya no se
               // borra al cerrar sesión.
               panel: panelDeCookie(),
+              academia: Boolean(academia),
             },
           );
         }

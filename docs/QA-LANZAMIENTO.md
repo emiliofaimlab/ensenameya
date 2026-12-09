@@ -341,6 +341,36 @@ confundirlo con el descenso que sí existe. Son dos cosas distintas:
   `/admin/payouts`. Bajar al siguiente candidato tras un rechazo es **trabajo por escribir**, y el
   tutor no puede hacer nada porque no sabe ni qué riel lo intentó.
 
+### 2.6 🟢 Academias · Lote 1 — ejecutado contra dev (9-dic-2026)
+
+`scripts/qa/academias.sql`, corrido con `npx supabase db query --remote --yes -f …` contra
+`lbtpnszjjsxbeileqsja`. Todo va en un bloque que **siempre** sale por excepción, así que no deja
+filas: después se comprobó con `--read-only` que quedaban 0 usuarios, academias, miembros,
+mentorías y payouts de prueba. Plan: `docs/PLAN-CIERRE-ACADEMIAS.md` §3 «Lote 1».
+
+| Caso | Qué prueba | Resultado |
+| :-- | :-- | :-- |
+| §3.3-1 | Una oferta de 2000 al 80 % cobra 2100, congela 80 y `academy_id`, y el neto es 1600 | PASS |
+| §3.3-2 | Fuera de `tutor_balance` y de `build_payout_for_tutor`; dentro de `build_payout_for_academy` con el owner de beneficiario | PASS |
+| §3.3-3 | Cambiar `commission_pct` después no toca la reserva | PASS |
+| §3.3-4 | Privada: anon 0, fuera de la lista 0, de la lista 1; `create_booking_line` rechaza al de fuera | PASS |
+| §3.3-5 | Gratis: se confirma sin tarjeta y no genera orden de pago | PASS |
+| §3.3-6 | `aplicar_credito` y `comprar_regalo` rechazan las ofertas de academia | PASS |
+| §3.3-7 | Invariante `gross = platform_fee + tutor_net + service_fee` en las filas nuevas y en dev | PASS |
+| §3.3-8 | `db:types`, typecheck, lint y los 23 `check:*` | PASS (fuera del SQL) |
+| Aislamiento | Las 15 `academia_*`: el owner de A con el id de B → 42501; anon → 42501; owner sobre A y admin de EY → pasan | PASS |
+| RA-05 | Un tutor de academia no escribe `products` de su academia (update/delete 0 filas, insert 42501); el independiente sí escribe las suyas | PASS |
+| RA-20 | La oferta pública de una academia suspendida o en borrador no sale para anon | PASS |
+| Invitaciones | Aterrizaje de admin, alumno y tutor al darse de alta y al confirmar el correo; una excepción dentro **no** bloquea el alta | PASS |
+| Relevo de administrador | Nombrar a un correo sin cuenta no deja la academia sin owner; el relevo ocurre al registrarse el nuevo | PASS |
+
+Además, el job `expire-stale-bookings` (que se reescribió en `20261209160300`) llevaba 360 corridas
+`succeeded` y 0 fallos en las 6 h siguientes (regla de oro 11).
+
+**Sin cubrir todavía:** las tablas hijas de `products` (imágenes, categorías, FAQs, reglas de
+disponibilidad) siguen abiertas al tutor de academia. Se cierran en el Lote 2, con el formulario de
+ofertas.
+
 ## 3. Responsive (US-1601)
 
 Barrido automático de scroll horizontal —el síntoma que delata un layout roto— en **17 rutas** a

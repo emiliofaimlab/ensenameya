@@ -42,6 +42,7 @@ import {
 import { cn } from "@/lib/utils";
 import { PanelCounter } from "@/components/layout/panel-controls";
 import { SignOutDialog } from "@/components/layout/sign-out-dialog";
+import { useMiAcademia } from "@/components/academia/mi-academia";
 
 export type SidebarItem = {
   href: string;
@@ -372,6 +373,44 @@ export const ADMIN_ITEMS: Item[] = [
 ];
 
 /**
+ * Menú del portal de la academia (`/academia`, A3 · REQUERIMIENTOS §5). Mismos
+ * criterios que los otros dos: SOLO rutas que existen. Horarios, Ofertas,
+ * Reservas, Chat e Ingresos (Lote 2) y Estadísticas (Lote 5) entran cuando
+ * exista su pantalla, no antes: un menú que lleva a 404 es peor que uno corto.
+ *
+ * En «Ver como» (admin de EY con `?a=<id>`) estas rutas se pintan con la query
+ * pegada por `hrefQuery` (ver `AppSidebar`); aquí se quedan limpias porque
+ * `matchLength` compara contra el `pathname`, que nunca lleva `?`.
+ */
+export const ACADEMIA_ITEMS: Item[] = [
+  { href: "/academia", label: "Resumen", icon: LayoutDashboardIcon, exact: true },
+  { href: "/academia/perfil", label: "Perfil", icon: Building2Icon },
+  { href: "/academia/tutores", label: "Tutores", icon: UsersIcon },
+  { href: "/academia/alumnos", label: "Alumnos", icon: GraduationCapIcon },
+];
+
+/**
+ * «Mi academia» en el menú de alumno y de tutor, SOLO para el dueño de una
+ * academia no suspendida (REQUERIMIENTOS §5 «Acceso»). Quién lo es lo resuelve
+ * `(app)/layout.tsx` en servidor (`mi_academia()`, dentro de su `Promise.all`)
+ * y llega por contexto: este menú lo monta cada pantalla, no el layout, así que
+ * no hay otra forma de hacérselo llegar a todas sin tocar las sesenta.
+ */
+const MI_ACADEMIA_ITEM: Item = {
+  href: "/academia",
+  label: "Mi academia",
+  icon: Building2Icon,
+};
+
+/** Pega `?<query>` a un enlace del menú, respetando un `#ancla` o una `?` previa. */
+function conQuery(href: string, query?: string): string {
+  if (!query) return href;
+  const [sinAncla, ancla] = href.split("#");
+  const sep = sinAncla.includes("?") ? "&" : "?";
+  return `${sinAncla}${sep}${query}${ancla !== undefined ? `#${ancla}` : ""}`;
+}
+
+/**
  * Cuánto de la ruta actual cubre este ítem, o `-1` si no la cubre.
  *
  * Existe porque el menú marca por PREFIJO y hay rutas que cuelgan de otras:
@@ -455,13 +494,30 @@ function esSubnivelActivo(href: string, pathname: string): boolean {
  * `lib/admin/sidebar-badges.ts`.
  */
 export function AppSidebar({
-  items = STUDENT_ITEMS,
+  items: itemsDelPanel = STUDENT_ITEMS,
   badges,
+  hrefQuery,
 }: {
   items?: Item[];
   badges?: Record<string, number>;
+  /**
+   * Query que se pega a TODOS los enlaces del menú (sin el `?`). Hoy solo la
+   * usa el portal de la academia en «Ver como» (`a=<id>`): sin ella, el admin
+   * de EY que pulsa «Tutores» pierde la academia que estaba mirando y la
+   * guarda lo devuelve a su panel. Es un `string` y no una función porque
+   * cruza del servidor a este componente de cliente.
+   */
+  hrefQuery?: string;
 }) {
   const pathname = usePathname();
+  // «Mi academia» se suma al final del menú del panel en el que estés, salvo
+  // en el propio portal (su primer ítem es `/academia`). Se compara por `href`
+  // y no por identidad del array: ver la cabecera de `lib/auth/panel-items.ts`.
+  const miAcademia = useMiAcademia();
+  const items =
+    miAcademia && itemsDelPanel[0]?.href !== "/academia"
+      ? [...itemsDelPanel, MI_ACADEMIA_ITEM]
+      : itemsDelPanel;
 
   // El ítem más específico que casa con la ruta. `-1` = ninguno (rutas del área
   // autenticada que no están en el menú); entonces no se marca nada, como antes.
@@ -617,7 +673,7 @@ export function AppSidebar({
                   menú de móvil dejaría de traerla a la vista. */}
               <div className="md:relative">
                 <Link
-                  href={href}
+                  href={conQuery(href, hrefQuery)}
                   ref={active ? activo : undefined}
                   aria-current={active && !hijoActivo ? "page" : undefined}
                   aria-label={
@@ -768,7 +824,7 @@ export function AppSidebar({
                     return (
                       <li key={c.href}>
                         <Link
-                          href={c.href}
+                          href={conQuery(c.href, hrefQuery)}
                           aria-current={hijoActivo ? "page" : undefined}
                           className={cn(
                             "flex min-h-[26px] items-center gap-2 py-0.5 pl-3 text-xs transition-colors",

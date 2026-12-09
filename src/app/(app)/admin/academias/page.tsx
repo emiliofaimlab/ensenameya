@@ -2,7 +2,7 @@ import Link from "next/link";
 
 import { requireRole } from "@/lib/auth/server";
 import { formatMoney } from "@/lib/catalog/format";
-import { leerAcademias } from "@/lib/admin/academias";
+import { ingresosPorMoneda, leerAcademias } from "@/lib/admin/academias";
 import { AdminShell } from "@/components/layout/admin-shell";
 import { PanelCard, PanelCardTitle, StatusPill } from "@/components/layout/panel-shell";
 import { ESTADO_ACADEMIA } from "./estado";
@@ -41,7 +41,7 @@ export default async function AdminAcademiasPage({
     <AdminShell
       eyebrow="Academias"
       title="Academias"
-      description="Las academias aliadas, su acuerdo y su actividad. Las reservas e ingresos son del mes en curso (UTC)."
+      description="Las academias aliadas, su acuerdo y su actividad. Las reservas e ingresos son del mes en curso (UTC); los ingresos, por moneda y sin el cargo por servicio del alumno."
       actions={
         <Link
           href="/admin/academias/nueva"
@@ -117,6 +117,7 @@ export default async function AdminAcademiasPage({
             <tbody className="divide-y divide-[#e0e0e0]">
               {academias.map((a) => {
                 const estado = ESTADO_ACADEMIA[a.status] ?? { label: a.status, tone: "neutral" as const };
+                const ingresos = ingresosPorMoneda(a.ingresos_mes_por_moneda);
                 return (
                   <tr key={a.id}>
                     <td className="py-2.5 pr-3">
@@ -125,12 +126,23 @@ export default async function AdminAcademiasPage({
                       </Link>
                     </td>
                     <td className="py-2.5 pr-3">
-                      {a.owner_name ?? a.owner_email ?? (a.invited_email ? `Invitado: ${a.invited_email}` : "—")}
+                      {/* L1 · el actual sigue hasta que el invitado acepta: pueden convivir. */}
+                      {a.owner_name ?? a.owner_email ?? (a.invited_email ? null : "—")}
+                      {a.invited_email ? (
+                        <span className="block text-xs text-[#6b6b6b]">Invitado: {a.invited_email}</span>
+                      ) : null}
                     </td>
                     <td className="py-2.5 pr-3 tabular-nums">{a.tutores}</td>
                     <td className="py-2.5 pr-3 tabular-nums">{a.alumnos}</td>
                     <td className="py-2.5 pr-3 tabular-nums">{a.reservas_mes}</td>
-                    <td className="py-2.5 pr-3 tabular-nums">{formatMoney(a.ingresos_mes, "USD")}</td>
+                    <td className="py-2.5 pr-3 tabular-nums">
+                      {/* L1 · una línea por moneda: nunca se suman monedas distintas. */}
+                      {ingresos.length === 0
+                        ? "—"
+                        : ingresos.map(([moneda, monto]) => (
+                            <span key={moneda} className="block">{formatMoney(monto, moneda)}</span>
+                          ))}
+                    </td>
                     <td className="py-2.5">
                       <StatusPill tone={estado.tone}>{estado.label}</StatusPill>
                     </td>

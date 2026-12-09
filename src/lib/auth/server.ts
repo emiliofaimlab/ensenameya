@@ -335,9 +335,16 @@ export async function destinoDeUsuario(
   if (error) {
     console.error("[destinoDeUsuario] tutor_profiles", error.code, error.message);
   }
+  // D-1 (PLAN-CIERRE-ACADEMIAS): el dueño de una academia entra a su portal.
+  const { data: academia, error: errAcademia } =
+    await supabase.rpc("mi_academia");
+  if (errAcademia) {
+    console.error("[destinoDeUsuario] mi_academia", errAcademia.code, errAcademia.message);
+  }
   return pickHome(roles, {
     esTutor: Boolean(tutorProfile),
     panel: panelValido((await cookies()).get(PANEL_COOKIE)?.value),
+    academia: Boolean(academia),
   });
 }
 

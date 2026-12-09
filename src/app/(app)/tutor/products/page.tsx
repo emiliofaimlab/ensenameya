@@ -111,7 +111,7 @@ export default async function TutorProductsPage() {
     supabase
       .from("products")
       .select(
-        "id, title, status, outcome, image_path, pricing_model, price_amount, currency, package_num_sessions, session_duration_min, auto_accept_bookings, product_categories(categories(name))",
+        "id, title, status, outcome, image_path, pricing_model, price_amount, currency, package_num_sessions, session_duration_min, auto_accept_bookings, academy_id, academia:academies!products_academy_id_fkey(name), product_categories(categories(name))",
       )
       .eq("tutor_id", userId)
       // RG-01 (24-oct) · las clases grupales NACIDAS (las abre un alumno al
@@ -328,6 +328,12 @@ export default async function TutorProductsPage() {
               // semanales (el alumno elige hora en ellas): el aviso le aplica.
               const huerfana = sinHorario(p.id);
               const clases = clasesDe.get(p.id) ?? [];
+              // L1 · RA-05 · oferta de academia: la RLS ya no deja al tutor
+              // escribirla. Sin editar ni cambiar estado; se dice quién manda.
+              // El nombre puede no leerse (academia no activa): «tu academia».
+              const deAcademia = p.academy_id
+                ? (p.academia?.name ?? "")
+                : null;
               return (
                 <li key={p.id} data-f={filtrosDe(p.status)}>
                   <PanelCard>
@@ -417,6 +423,11 @@ export default async function TutorProductsPage() {
                             <StatusPill tone={pill.tone}>
                               {pill.label}
                             </StatusPill>
+                            {deAcademia !== null ? (
+                              <StatusPill tone="blue">
+                                Gestionada por {deAcademia || "tu academia"}
+                              </StatusPill>
+                            ) : null}
                             {/* TODO · DP-2 — aquí va «N reservas en 30 días», y
                               falta decidir la ventana (30 días o total) y si se
                               enseña además la valoración media por mentoría.
@@ -435,7 +446,7 @@ export default async function TutorProductsPage() {
                             12,5 px y AA pide 4,5 (este da 5,41). Es la única
                             alerta de la pantalla; leerla no puede depender de
                             la luz que tenga el tutor encima. */}
-                          {huerfana ? (
+                          {huerfana && deAcademia === null ? (
                             <p className="mt-2 flex items-center gap-1.5 text-[12.5px] text-[#8f6110]">
                               <TriangleAlertIcon
                                 aria-hidden
@@ -479,14 +490,16 @@ export default async function TutorProductsPage() {
                         pegados al título; ahora están al otro extremo de la
                         fila (2.4.4). */}
                       <div className="ml-auto flex shrink-0 items-center gap-2">
-                        <PanelIconButton
-                          asChild
-                          label={`Editar mentoría: ${p.title}`}
-                        >
-                          <Link href={`/tutor/products/${p.id}/edit`}>
-                            <PencilIcon aria-hidden className="size-4" />
-                          </Link>
-                        </PanelIconButton>
+                        {deAcademia === null ? (
+                          <PanelIconButton
+                            asChild
+                            label={`Editar mentoría: ${p.title}`}
+                          >
+                            <Link href={`/tutor/products/${p.id}/edit`}>
+                              <PencilIcon aria-hidden className="size-4" />
+                            </Link>
+                          </PanelIconButton>
+                        ) : null}
                         <ProductStatusActions
                           productId={p.id}
                           title={p.title}
@@ -494,6 +507,7 @@ export default async function TutorProductsPage() {
                           pricingModel={p.pricing_model}
                           isApproved={approvalStatus === "approved"}
                           rutaCompartir={`/mentorias/${p.id}${refQuery}`}
+                          academia={deAcademia}
                         />
                       </div>
                     </div>

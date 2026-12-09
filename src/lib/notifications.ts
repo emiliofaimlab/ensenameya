@@ -143,6 +143,13 @@ const TEXT: Record<string, string> = {
   request_application_student: "Un tutor se postuló a tu clasificado",
   request_closed_tutor: "Un clasificado al que postulaste se cerró",
   request_expired_student: "Tu clasificado venció: puedes volver a publicarlo",
+  // Academias · L1. NTF-41/42 no están: van directas por Resend
+  // (`lib/academias/invitaciones.ts`), nunca hay fila que pintar. El texto con
+  // el nombre de la academia o el número de reservas lo pone `textoAcademia`.
+  academy_student_added: "Una academia te agregó a su lista de alumnos",
+  academy_profile_approved: "Aprobamos los cambios del perfil de tu academia",
+  academy_profile_rejected: "No pudimos aprobar los cambios del perfil de tu academia",
+  academy_tutor_left: "Un tutor salió y hay reservas «Sin tutor»",
 };
 
 /**
@@ -163,6 +170,19 @@ const DESTINO: Record<string, string> = {
   welcome_tutor: "/tutor",
   // NTF-40 (A2) · la guarda de /academia ata la invitación al entrar.
   academy_admin_invited: "/academia",
+  // L1 · NTF-41/42 (directos, sin fila) y NTF-43. ⚠️ `/mis-academias` llega en
+  // el L4: hasta entonces es un 404 limpio (`app/not-found.tsx`), no un
+  // redirect ni una pantalla en blanco, y como la campana calcula el destino al
+  // pintar, los avisos ya encolados se arreglan solos el día que exista.
+  academy_tutor_invited: "/tutor/onboarding",
+  academy_student_invited: "/mis-academias",
+  academy_student_added: "/mis-academias",
+  // NTF-44 · a la pantalla donde se ve «En revisión» o el motivo (L1).
+  academy_profile_approved: "/academia/perfil",
+  academy_profile_rejected: "/academia/perfil",
+  // NTF-48 · ⚠️ a `/academia/reservas` cuando el L2 la construya; hasta
+  // entonces al Resumen, que enseña «Sin tutor» entre los pendientes.
+  academy_tutor_left: "/academia",
   // EY-230 · a «Mis reseñas», dentro del panel. Ni `/tutor` (no enseña
   // ninguna) ni la ficha pública: está en `(public)` y la guarda de `(app)` no
   // se cruza con un enlace a mano (regla de oro 13).
@@ -535,6 +555,32 @@ function textoGrupal(
   }
 }
 
+/**
+ * Academias · L1 · el texto con NOMBRE: «X te agregó a su lista» y no «una
+ * academia», y cuántas reservas quedaron «Sin tutor». Sin el dato en el
+ * payload devuelve null y cae al respaldo de `TEXT`.
+ */
+function textoAcademia(
+  template: string,
+  payload: Record<string, unknown> | null,
+): string | null {
+  const a = payload?.academia;
+  const academia = typeof a === "string" && a.trim() ? a.trim() : null;
+  switch (template) {
+    case "academy_student_added":
+      return academia ? `${academia} te agregó a su lista de alumnos` : null;
+    case "academy_tutor_left": {
+      const n = payload?.reservas;
+      if (typeof n !== "number" || n < 1) return null;
+      return n === 1
+        ? "Un tutor salió y 1 reserva quedó «Sin tutor»"
+        : `Un tutor salió y ${n} reservas quedaron «Sin tutor»`;
+    }
+    default:
+      return null;
+  }
+}
+
 export function toNotice(row: NotificationRow): AppNotice {
   const productId = row.payload?.product_id;
   const clase = row.payload?.clase;
@@ -544,6 +590,7 @@ export function toNotice(row: NotificationRow): AppNotice {
       (row.template === "admin_message" ? textoAdmin(row.payload) : null) ??
       (row.template === "payout_unclaimed" ? textoPayoutSinLlegar(row.payload) : null) ??
       textoGrupal(row.template, row.payload) ??
+      textoAcademia(row.template, row.payload) ??
       TEXT[row.template] ??
       `Novedad en tu cuenta (${row.type})`,
     href: rutaFor(row.template, row.payload),

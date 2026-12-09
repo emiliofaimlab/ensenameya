@@ -4,12 +4,14 @@ import {
   requireUser,
 } from "@/lib/auth/server";
 import { toHeaderUser } from "@/lib/auth/header-user";
+import { tengoAcademia } from "@/lib/auth/academia";
 import { cartCount } from "@/lib/cart/resolve";
 import { listConversations } from "@/components/chat/conversations";
 import { SiteHeader } from "@/components/layout/site-header";
 import { AppChrome } from "@/components/layout/app-chrome";
 import { ChatLauncher } from "@/components/chat/chat-launcher";
 import { PostHogIdentidad } from "@/components/analitica/posthog-identidad";
+import { MiAcademiaProvider } from "@/components/academia/mi-academia";
 
 export default async function AppLayout({
   children,
@@ -43,10 +45,16 @@ export default async function AppLayout({
   // Las lecturas de la cabecera, juntas: el contador del carrito, el formato
   // de hora y la zona que bajan a la campana (P13). La zona no cuesta viaje:
   // está memoizada y sale del perfil que ya trajo `session_bootstrap`.
-  const [carrito, formato, zona] = await Promise.all([
+  // «Mi academia» (A3 · REQUERIMIENTOS §5): ¿es dueño de una academia no
+  // suspendida? Va en el MISMO `Promise.all` —no encadenada— y se resuelve en
+  // servidor (regla 13): el menú lateral y el «Panel» del header salen ya
+  // decididos. `tengoAcademia` no lanza: un fallo aquí no tumba el área entera
+  // por un enlace; lo registra, y la puerta de `/academia` sí lanza.
+  const [carrito, formato, zona, academia] = await Promise.all([
     cartCount(),
     getFormatoHora(),
     getViewerTimezone(),
+    tengoAcademia(),
   ]);
 
   // El modo de la ruta (asistente AL01/TU01 con "Guardar y salir", admin con su
@@ -61,6 +69,7 @@ export default async function AppLayout({
           fullName,
           avatarPath,
           onboardingComplete,
+          academia,
         })}
         notices={notices}
         noticesUnread={noticesUnread}
@@ -73,7 +82,9 @@ export default async function AppLayout({
           crecía con `flex-1` pero el envoltorio de la pantalla se quedaba a la
           altura de su contenido y dejaba una franja blanca (visible en /app
           cuando el alumno aún no tiene reservas). */}
-      <main className="flex flex-1 flex-col">{children}</main>
+      <main className="flex flex-1 flex-col">
+        <MiAcademiaProvider value={academia}>{children}</MiAcademiaProvider>
+      </main>
       {/* Bandeja de chat flotante (R24-21). */}
       <AppChrome chat={<ChatLauncher />} />
       {/* Le pone nombre en PostHog a la sesión que ya se estaba grabando.

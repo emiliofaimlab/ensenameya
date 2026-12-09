@@ -137,6 +137,7 @@ export function ProductStatusActions({
   pricingModel,
   isApproved,
   rutaCompartir,
+  academia = null,
 }: {
   productId: string;
   /** Solo para la etiqueta: con cuatro tarjetas hay cuatro «Más acciones». */
@@ -150,12 +151,19 @@ export function ProductStatusActions({
    * (`codigoParaCompartir`). Solo se usa con la mentoría activa.
    */
   rutaCompartir: string;
+  /**
+   * L1 · RA-05 · nombre de la academia si la oferta cuelga de una
+   * (`academy_id`). La RLS ya no deja al tutor escribirla: el menú se queda en
+   * «Ver como alumno» y «Compartir», sin cambiar estado ni duplicar (duplicar
+   * sacaría la oferta de la academia como mentoría propia).
+   */
+  academia?: string | null;
 }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   // EY-223 · el diálogo de compartir vive FUERA del menú (ver su cabecera).
   const [compartir, setCompartir] = useState(false);
-  const actions = ACTIONS[status].map((a) =>
+  const actions = (academia !== null ? [] : ACTIONS[status]).map((a) =>
     pricingModel === "group" && DONE_GRUPAL[a.to] ? { ...a, done: DONE_GRUPAL[a.to]! } : a,
   );
 
@@ -168,15 +176,24 @@ export function ProductStatusActions({
 
     setBusy(true);
     const supabase = createClient();
-    const { error } = await supabase
+    const { data: tocadas, error } = await supabase
       .from("products")
       .update({ status: a.to })
-      .eq("id", productId);
+      .eq("id", productId)
+      .select("id");
     setBusy(false);
 
     if (error) {
       // El guard RN-23 (BD) rechaza publicar sin aprobación aunque se fuerce.
       toast.error(error.message || "No se pudo actualizar la mentoría.");
+      return;
+    }
+    // L1 · RA-05 · la RLS niega en SILENCIO: un UPDATE que no puede tocar la
+    // fila (oferta de academia) vuelve sin `error` y con 0 filas. Sin esto,
+    // «Mentoría pausada» sería un éxito falso.
+    if (!tocadas?.length) {
+      toast.error("No se pudo actualizar: esta mentoría la gestiona su academia.");
+      router.refresh();
       return;
     }
     toast.success(a.done);
@@ -337,10 +354,26 @@ export function ProductStatusActions({
           })}
           {actions.length ? <DropdownMenuSeparator /> : null}
           {/* Duplicar existe en los CUATRO estados, archivada incluida: es la
-            única salida de un estado terminal (Doc 2 §2.6). */}
-          <DropdownMenuItem disabled={busy} onSelect={() => void duplicar()}>
-            Duplicar
-          </DropdownMenuItem>
+            única salida de un estado terminal (Doc 2 §2.6). En una oferta de
+            academia no: la gestiona ella (RA-05). */}
+          {academia !== null ? (
+            <DropdownMenuItem
+              aria-disabled="true"
+              onSelect={(e) => e.preventDefault()}
+              className="cursor-not-allowed opacity-50 focus:bg-transparent"
+            >
+              <span>
+                Gestionada por {academia || "tu academia"}
+                <span className="block text-xs text-muted-foreground">
+                  Solo la academia puede pausarla, editarla o archivarla
+                </span>
+              </span>
+            </DropdownMenuItem>
+          ) : (
+            <DropdownMenuItem disabled={busy} onSelect={() => void duplicar()}>
+              Duplicar
+            </DropdownMenuItem>
+          )}
         </DropdownMenuContent>
       </DropdownMenu>
       {status === "active" ? (

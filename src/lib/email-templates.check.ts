@@ -1015,6 +1015,69 @@ assert.equal(papelDelAviso("group_enrolled_student", null), "alumno");
   assert.ok(min.html.includes("Álgebra"), "M20: NTF-53 al tutor sin reserva perdió la ficha de la clase");
 }
 
+// ── L1 · ACADEMIAS: NTF-41 a NTF-44 y NTF-48 ────────────────────────────────
+//
+// NTF-41/42 se mandan directos (`lib/academias/invitaciones.ts`). El enlace del
+// registro lleva el TOKEN y nunca el correo: en la URL acabaría en los registros
+// de Vercel, GA4 y PostHog. Y el token entra en un `href` sin pasar por un
+// constructor de URL del cliente, así que solo se acepta hex.
+{
+  const TOKEN = "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718";
+  const alumno = renderEmail({
+    template: "academy_student_invited",
+    payload: { academia: "Academia Sol", token: TOKEN },
+    nombre: "", baseUrl: BASE, ahora: AHORA,
+  })!;
+  assert.ok(
+    alumno.text.includes(`${BASE}/signup?next=%2Fmis-academias&invitacion=${TOKEN}`),
+    "NTF-42 no lleva al registro con la invitación y next a /mis-academias",
+  );
+  assert.ok(!/@/.test(alumno.text.match(/\/signup\?\S*/)![0]), "NTF-42 metió un correo en la URL");
+  assert.ok(alumno.subject.includes("Academia Sol"), "NTF-42 perdió el nombre de la academia");
+
+  const tutor = renderEmail({
+    template: "academy_tutor_invited",
+    payload: { academia: "Academia Sol", token: TOKEN },
+    nombre: "", baseUrl: BASE, ahora: AHORA,
+  })!;
+  assert.ok(
+    tutor.text.includes(`${BASE}/signup?intent=tutor&invitacion=${TOKEN}`),
+    "NTF-41 no lleva al alta de tutor con la invitación",
+  );
+
+  const malo = renderEmail({
+    template: "academy_tutor_invited",
+    payload: { token: '"><script>x</script>' },
+    nombre: "", baseUrl: BASE, ahora: AHORA,
+  })!;
+  assert.ok(!malo.html.includes("<script>x"), "NTF-41 coló un token que no es hex en el href");
+
+  // NTF-44 · el motivo lo escribe un admin: sale, y escapado.
+  const rechazo = renderEmail({
+    template: "academy_profile_rejected",
+    payload: { academy_id: "ac-1", academia: "Academia Sol", motivo: "El logo <b>no</b> se ve" },
+    nombre: "Ana", baseUrl: BASE, ahora: AHORA,
+  })!;
+  assert.ok(rechazo.html.includes("El logo &lt;b&gt;no&lt;/b&gt; se ve"), "NTF-44 no escapó el motivo");
+  assert.ok(rechazo.text.includes(`${BASE}/academia/perfil`), "NTF-44 no lleva al perfil de la academia");
+
+  // NTF-48 · cuántas reservas, en el correo y en la campana.
+  const sinTutor = renderEmail({
+    template: "academy_tutor_left",
+    payload: { academy_id: "ac-1", tutor_id: "tu-1", reservas: 3 },
+    nombre: "Ana", baseUrl: BASE, ahora: AHORA,
+  })!;
+  assert.ok(sinTutor.text.includes("Hay 3 reservas"), "NTF-48 no dice cuántas reservas quedaron sin tutor");
+  assert.equal(
+    toNotice({
+      id: "n-48", type: "NTF-48", template: "academy_tutor_left",
+      payload: { reservas: 3 }, created_at: "2026-12-09T10:00:00Z", read_at: null,
+    }).text,
+    "Un tutor salió y 3 reservas quedaron «Sin tutor»",
+  );
+  assert.equal(rutaFor("academy_student_added", { academy_id: "ac-1", member_id: "m-1" }), "/mis-academias");
+}
+
 const aserciones = readFileSync(new URL(import.meta.url), "utf8").match(/\bassert\.\w+\(/g)!.length;
 
 console.log(

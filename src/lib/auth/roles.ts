@@ -41,6 +41,18 @@ export function pickHome(
      * cae al default de siempre.
      */
     panel?: Panel | null;
+    /**
+     * Es dueño de una academia no suspendida (`mi_academia()` no nula). D-1 del
+     * PLAN-CIERRE-ACADEMIAS (propuesta por defecto aprobada): quien solo
+     * administra una academia —sin rol de admin ni de tutor— entra a su portal,
+     * no al panel de alumno, que no le sirve de nada. NO cambia el destino de
+     * nadie más: admin y tutor siguen ganando, y la cookie `ey-panel` también
+     * (si estuvo aprendiendo en `/app`, ahí vuelve).
+     *
+     * Lo resuelve quien llama, en servidor o con la RPC: este fichero es seguro
+     * para el navegador y no consulta nada.
+     */
+    academia?: boolean;
   },
 ): string {
   const esTutor = roles.includes("tutor") || Boolean(opts?.esTutor);
@@ -50,8 +62,16 @@ export function pickHome(
 
   if (roles.includes("admin")) return ROLE_HOME.admin;
   if (esTutor) return ROLE_HOME.tutor;
+  if (opts?.academia) return ACADEMIA_HOME;
   return ROLE_HOME.alumno;
 }
+
+/**
+ * Inicio del dueño de una academia (D-1). No es un `AppRole`: la academia no
+ * es un rol (REQUERIMIENTOS §5, «Sin rol nuevo en `app_role`»), es ser
+ * `owner_id` de una fila de `academies`.
+ */
+export const ACADEMIA_HOME = "/academia";
 
 /**
  * La cookie `ey-panel` leída **en cliente**: no es `httpOnly` (la escribe el
