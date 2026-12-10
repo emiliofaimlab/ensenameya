@@ -120,6 +120,7 @@ export async function BookingPanel({
   regaloHrefFor,
   timeZone,
   formato,
+  vacio = "Este tutor aún no tiene mentorías disponibles para reservar.",
 }: {
   products: ProductCardData[];
   selectedId?: string;
@@ -192,12 +193,15 @@ export async function BookingPanel({
    * en `regalo-links.ts`.
    */
   regaloHrefFor?: (productId: string) => string;
+  /** L7 · texto sin mentorías reservables. Por defecto, el de la ficha del
+   *  tutor; la página de una academia pasa el suyo. */
+  vacio?: string;
 }) {
   if (products.length === 0) {
     return (
       <aside className="rounded-[18px] border border-[#e0e0e0] bg-card p-6 shadow-[0_12px_32px_rgb(0_0_0/0.08)]">
         <p className="text-sm text-muted-foreground">
-          Este tutor aún no tiene mentorías disponibles para reservar.
+          {vacio}
         </p>
       </aside>
     );

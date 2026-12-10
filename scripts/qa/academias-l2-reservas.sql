@@ -99,7 +99,9 @@ declare
   PA uuid; PA2 uuid; PFREE uuid; PB uuid; PI uuid;
   slot  timestamptz;
   slot2 timestamptz;
-  lejos timestamptz := date_trunc('minute', now()) + interval '72 hours';
+  -- En punto (rejilla de 60 min): desde el L3 reagendar una REASIGNADA exige un
+  -- hueco de huecos_del_tutor, y a «ahora + 72 h» al minuto solo cae en :00.
+  lejos timestamptz := date_trunc('day', now()) + interval '3 days 12 hours';
   cerca timestamptz := date_trunc('minute', now()) + interval '10 hours';
   bk uuid; bk2 uuid; ses uuid; rsc uuid;
   j jsonb; j2 jsonb;

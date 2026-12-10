@@ -11,6 +11,10 @@
 --   E2 reservas por estado · E3 cancelaciones por quién (y «sin dato»)
 --   E4 sesiones · E5 alumnos lista / marketplace · E6 ocupación del tutor
 --   E7 calificación · E8 asistencia de las asignadas · E9 filtro por tutor
+--   E10 (L7, 20261210120000) los bloqueos restan horas disponibles: día entero
+--       −4 h, dos parciales solapados 10:00–11:30 + 11:00–12:00 −2 h (se unen,
+--       no −2,5), y nada lo que cae fuera de la franja, en fin de semana o
+--       fuera del periodo → disponibles = 4 h × laborables − 6
 --   C1 completed → refunded no se cuenta como cancelación
 --   G1 la puerta: un alumno no entra; owner y admin sí
 --   G2 comparativa: el owner no; el admin sí, con las mismas cifras
@@ -68,7 +72,7 @@ declare
   OA uuid; ADM uuid; TA uuid; TB uuid; S1 uuid; S2 uuid;
   A uuid; P uuid;
   b1 uuid; b2 uuid; b3 uuid; b4 uuid; b5 uuid; b6 uuid; b7 uuid; b8 uuid;
-  j jsonb; t jsonb; disp numeric;
+  j jsonb; t jsonb; disp numeric; disp_bruto numeric; dA date; dB date; dF date;
 begin
   begin
     OA  := pg_temp.mk_user('oa-'  || r || dom);
@@ -90,8 +94,26 @@ begin
     -- Lunes a viernes, 09:00–13:00 = 4 h por día laborable.
     insert into public.availability_rules (tutor_id, weekday, start_time, end_time, is_active)
     select TA, d, '09:00', '13:00', true from generate_series(1, 5) d;
-    select 4 * count(*) into disp from generate_series(D0, D1, interval '1 day') d
+    select 4 * count(*) into disp_bruto from generate_series(D0, D1, interval '1 day') d
      where extract(dow from d) between 1 and 5;
+
+    -- L7 · bloqueos de TA. dA y dB: los dos primeros laborables del periodo;
+    -- dF: el primer día de fin de semana.
+    select min(d::date) into dA from generate_series(D0, D1, interval '1 day') d
+     where extract(dow from d) between 1 and 5;
+    select min(d::date) into dB from generate_series(dA + 1, D1, interval '1 day') d
+     where extract(dow from d) between 1 and 5;
+    select min(d::date) into dF from generate_series(D0, D1, interval '1 day') d
+     where extract(dow from d) in (0, 6);
+    insert into public.availability_exceptions (tutor_id, date, type, start_time, end_time, reason) values
+      (TA, dA,     'block', null,    null,    'QA L5 día entero'),          -- −4 h
+      (TA, dB,     'block', '10:00', '11:30', 'QA L5 parcial'),             -- ┐ unión 10–12
+      (TA, dB,     'block', '11:00', '12:00', 'QA L5 parcial solapado'),    -- ┘ = −2 h
+      (TA, dB,     'block', '14:00', '15:00', 'QA L5 fuera de la franja'),  -- 0
+      (TA, dF,     'block', null,    null,    'QA L5 fin de semana'),       -- 0
+      (TA, D0 - 1, 'block', null,    null,    'QA L5 fuera del periodo'),   -- 0
+      (TB, dB,     'block', null,    null,    'QA L5 de otro tutor');       -- 0 para TA
+    disp := disp_bruto - 6;
 
     insert into public.products (tutor_id, academy_id, title, pricing_model, price_amount, currency,
                                  session_duration_min, status, visibility, assignment_mode, auto_accept_bookings)
@@ -186,9 +208,13 @@ begin
       j->'alumnos' = '{"total":2,"de_la_lista":1,"marketplace":1}'::jsonb, (j->'alumnos')::text);
 
     select x into t from jsonb_array_elements(j->'tutores') x where x->>'tutor_id' = TA::text;
-    out := out || pg_temp.fila('E6 · ocupación de TA: 3 h reservadas / (4 h × días laborables)',
+    out := out || pg_temp.fila('E6 · ocupación de TA: 3 h reservadas / (4 h × días laborables − 6 h de bloqueos)',
       (t->>'horas_reservadas')::numeric = 3 and (t->>'horas_disponibles')::numeric = disp
       and (t->>'ocupacion')::int = round(100 * 3 / disp)::int, format('%s · esperado disp=%s', t, disp));
+
+    out := out || pg_temp.fila('E10 · los bloqueos restan exactamente 6 h (día entero 4 + parciales solapados 2; fuera de franja, finde, fuera del periodo y de otro tutor 0)',
+      disp_bruto - (t->>'horas_disponibles')::numeric = 6,
+      format('sin bloqueos=%s con bloqueos=%s dA=%s dB=%s dF=%s', disp_bruto, t->>'horas_disponibles', dA, dB, dF));
 
     out := out || pg_temp.fila('E7 · calificación: media 4.50 con 2 reseñas (y la de TA igual)',
       (j->'calificacion'->>'media')::numeric = 4.5 and (j->'calificacion'->>'resenas')::int = 2

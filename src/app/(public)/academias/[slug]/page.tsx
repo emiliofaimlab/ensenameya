@@ -520,6 +520,7 @@ export default async function AcademyPage({
             formato={formato}
             hrefFor={hrefFor}
             title={`Reserva con ${academy.name}`}
+            vacio={`${academy.name} aún no tiene mentorías disponibles para reservar.`}
             compact
             autoAcceptLine
             /*

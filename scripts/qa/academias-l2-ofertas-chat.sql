@@ -255,6 +255,9 @@ begin
         if slot is null then
           out := out || pg_temp.fila('o10 · cambio de tutor con reserva viva', null, 'sin huecos para reservar');
         else
+          -- o5 la dejó «assigned» y desde el L4 esas no se reservan por aquí
+          -- (las crea la academia): de vuelta a «booking» solo para este caso.
+          update public.products set assignment_mode = 'booking' where id = P1;
           bk := public.create_booking_line(S1, P1, array[slot]);
           t := pg_temp.como(OA, format('select public.academia_guardar_oferta(%L, %L, %L)', A,
                  jsonb_build_object('tutor_id', TA2), P1));

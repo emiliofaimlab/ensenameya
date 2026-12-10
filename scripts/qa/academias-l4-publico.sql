@@ -43,6 +43,13 @@
 --   R8  · una «La asigna la academia» pública: ve, no reserva
 --   R9  · grants: anon y authenticated ejecutan; la función es security definer;
 --       anon sigue ejecutando home_testimonials
+--   ── L7 (20261210120000_l7_arreglos.sql) · get_available_slots ──
+--   S1  anon: la privada 0 huecos; la pública de A y la independiente, > 0
+--   S2  ajeno y alumno/owner de OTRA academia: la privada 0
+--   S3  alumno de la lista, owner, tutor dueño y admin de EY: la privada > 0
+--   S4  quien la reservó y salió de la lista (products_select_booked): > 0
+--   S5  academia SUSPENDIDA: anon 0 también en la pública; owner > 0
+--   S6  get_available_slots: anon y authenticated ejecutan, una sola firma
 -- ============================================================================
 
 create or replace function pg_temp.mk_user(p_email text)
@@ -128,6 +135,21 @@ begin
   return j;
 end $$;
 
+-- L7 · ¿cuántos huecos da get_available_slots(p_product) a p_uid? (-1 = error)
+create or replace function pg_temp.huecos(p_uid uuid, p_product uuid)
+returns int language plpgsql as $$
+declare n int;
+begin
+  perform pg_temp.como(p_uid);
+  begin
+    execute 'select count(*)::int from public.get_available_slots($1, current_date + 2, current_date + 30)'
+      into n using p_product;
+  exception when others then n := -1;
+  end;
+  execute 'reset role';
+  return n;
+end $$;
+
 create or replace function pg_temp.qa() returns jsonb language plpgsql as $$
 declare
   out   jsonb := '[]'::jsonb;
@@ -178,6 +200,9 @@ begin
     on conflict do nothing;
     insert into public.availability_rules (tutor_id, weekday, start_time, end_time)
     select TA, d, '00:00', '23:59' from generate_series(0, 6) d;
+    -- L7 · agenda también para el independiente (S1: sus huecos siguen saliendo).
+    insert into public.availability_rules (tutor_id, weekday, start_time, end_time)
+    select TI, d, '00:00', '23:59' from generate_series(0, 6) d;
 
     insert into public.products (tutor_id, academy_id, title, pricing_model, price_amount, currency,
                                  session_duration_min, status, visibility, assignment_mode, auto_accept_bookings)
@@ -267,6 +292,31 @@ begin
       n2 := pg_temp.home(null, array[rvPriv]);
       out := out || pg_temp.fila('H1 · home_testimonials (anon): la reseña de la pública sale (1), la de la privada no (0)',
         n = 1 and n2 = 0, format('pub=%s priv=%s', n, n2));
+
+      -- ── L7 · get_available_slots respeta la visibilidad ──
+      n  := pg_temp.huecos(null, PPRIV);
+      n2 := pg_temp.huecos(null, PPUB);
+      n3 := pg_temp.huecos(null, PI);
+      out := out || pg_temp.fila('S1 · anon: huecos de la privada 0; de la pública de A y de la independiente > 0',
+        n = 0 and n2 > 0 and n3 > 0, format('priv=%s pub=%s indep=%s', n, n2, n3));
+
+      n  := pg_temp.huecos(S2, PPRIV);
+      n2 := pg_temp.huecos(SB, PPRIV);
+      n3 := pg_temp.huecos(OB, PPRIV);
+      out := out || pg_temp.fila('S2 · ajeno, alumno de B y owner de B: huecos de la privada 0, 0 y 0',
+        n = 0 and n2 = 0 and n3 = 0, format('ajeno=%s alumnoB=%s ownerB=%s', n, n2, n3));
+
+      n  := pg_temp.huecos(S1, PPRIV);
+      n2 := pg_temp.huecos(OA, PPRIV);
+      n3 := pg_temp.huecos(TA, PPRIV);
+      n4 := pg_temp.huecos(ADM, PPRIV);
+      out := out || pg_temp.fila('S3 · alumno de la lista, owner, tutor dueño y admin de EY: huecos de la privada > 0 (los cuatro)',
+        n > 0 and n2 > 0 and n3 > 0 and n4 > 0 and n = n2 and n = n3 and n = n4,
+        format('lista=%s owner=%s tutor=%s admin=%s', n, n2, n3, n4));
+
+      n := pg_temp.huecos(S3, PPRIV);
+      out := out || pg_temp.fila('S4 · reservó y salió de la lista: huecos de la privada > 0 (products_select_booked)',
+        n > 0, format('n=%s', n));
     exception when others then
       execute 'reset role';
       out := out || pg_temp.fila('P1-P6 · bloque', false, sqlstate || ' ' || sqlerrm);
@@ -365,6 +415,12 @@ begin
       n := pg_temp.home(null, array[rvPub, rvPriv]);
       out := out || pg_temp.fila('H2 · suspendida: home_testimonials (anon) no saca ninguna de las dos reseñas (0)',
         n = 0, format('n=%s', n));
+
+      n  := pg_temp.huecos(null, PPUB);
+      n2 := pg_temp.huecos(S1, PPRIV);
+      n3 := pg_temp.huecos(OA, PPUB);
+      out := out || pg_temp.fila('S5 · suspendida: anon 0 huecos en la pública, la lista 0 en la privada; owner > 0',
+        n = 0 and n2 = 0 and n3 > 0, format('anon_pub=%s lista_priv=%s owner_pub=%s', n, n2, n3));
       raise exception 'ROLLBACK_OK';
     exception when others then
       if sqlerrm <> 'ROLLBACK_OK' then
@@ -424,6 +480,12 @@ begin
         and (select c.reloptions::text from pg_class c where c.oid = 'public.tutors_public'::regclass)
               like '%security_invoker=true%'
         and has_function_privilege('anon', 'public.home_testimonials(integer)', 'execute'));
+
+    out := out || pg_temp.fila('S6 · get_available_slots: anon y authenticated ejecutan; una sola firma',
+      has_function_privilege('anon', 'public.get_available_slots(uuid, date, date)', 'execute')
+        and has_function_privilege('authenticated', 'public.get_available_slots(uuid, date, date)', 'execute')
+        and (select count(*) from pg_proc p join pg_namespace s on s.oid = p.pronamespace
+              where s.nspname = 'public' and p.proname = 'get_available_slots') = 1);
 
     raise exception 'ROLLBACK_OK';
   exception when others then

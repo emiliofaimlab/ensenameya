@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 
 import { createClient } from "@/lib/supabase/client";
+import { olvidarInvitacion } from "@/app/api/academias/invitacion/[token]/olvidar";
 import {
   panelDeCookie,
   pickHome,
@@ -96,6 +97,10 @@ export function CallbackStatus({
         router.replace("/login?error=oauth");
         return;
       }
+
+      // L7: alta (o entrada) terminada → fuera la cookie de invitación, sin
+      // esperarla ni dejar que un fallo frene el canje.
+      void olvidarInvitacion().catch(() => {});
 
       // Constancia de la aceptación de términos. El metadata de un alta por
       // Google lo trae Google, así que `handle_new_user` no ve nada nuestro:

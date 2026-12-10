@@ -480,6 +480,36 @@ Los QA del L3 (23/23 y 21/21) y del L4 (22/22) siguen en verde con el trigger nu
 - Móvil sin desbordamiento.
 - Sin errores en la consola ni en el servidor.
 
+### 2.11 🟢 Academias · Lote 7 (QA integral) — ejecutado contra dev (10-dic-2026)
+
+**Toda la batería SQL de academias, revertida, en verde (536 casos):**
+
+| Script | Resultado |
+| :-- | :-- |
+| `academias.sql` (L1) | 40/40 (+1 N/A: es npm) |
+| `academias-l2-*` (5 scripts) | 12 + 40 + 17 + 28 + 24, todo PASS |
+| `academias-l3-*` (3 scripts) | 23 + 21 + 13 |
+| `academias-l4-publico.sql` | 28/28 (6 casos nuevos de huecos, S1–S6) |
+| `academias-l5-estadisticas.sql` | 13/13 (E10 nuevo: los bloqueos restan horas) |
+| `academias-l7-matriz.sql` (nuevo) | **265/265**: 8 personas × tablas `academy_*`, las 18 RPC del portal y las 3 del tutor/alumno, más el invariante `gross = platform_fee + tutor_net + service_fee` sobre los pagos de academia de dev |
+
+Tres hallazgos de la corrida, ninguno de producto:
+- La matriz daba 44 FAIL falsos: `select count(*) from (select f(x)) x` **no ejecuta `f`** si no es `volatile` (el planner poda la columna que nadie usa). Se fuerza a leer el valor. Ojo al escribir QA así: un PASS de ese patrón no prueba nada.
+- `l2-reservas` R9 caía según el minuto en que se corriera: desde el L3, reagendar una reasignada exige un hueco de la rejilla del tutor nuevo, y «ahora + 72 h» solo cae en la rejilla en el minuto :00. Ahora el caso usa una hora en punto.
+- `l2-ofertas-chat` o10 quedaba N/A: o5 deja la oferta «la asigna la academia», y desde el L4 esas no se reservan por `create_booking_line`. El caso la devuelve a «booking» dentro de su bloque.
+
+**Cuentas de QA persistentes en dev** (`supabase/seed/dev-academia-qa.sql`, reejecutable; contraseña en su cabecera): «Academia QA» con owner, 2 tutores, 5 alumnos en lista, 1 alumno fuera y 1 tutor independiente, todos `qa+academia-*@faimlab.com`. Los 15 correos que encola la siembra se marcan `failed` al sembrar: esos buzones no existen.
+
+**Navegador contra el build, con sesiones reales** (una por subdominio `*.localhost:3008`):
+- **Anónimo:** la página de la academia; el checkout directo de la privada enseña «Solo para alumnos» con su motivo.
+- **Admin en «Ver como»:** Resumen, Tutores, Alumnos y Ofertas.
+- **Owner:** su portal entero. `/admin` lo devuelve a su panel, y un `?a=` de otra academia se ignora: ve la suya.
+- **Tutor de academia:** aviso «Das clases con…», disponibilidad en solo lectura con «Pedir día libre», verificación con solo la identidad. `products/new`, `products` y `payouts` por URL directa lo devuelven a `/tutor` (los dos últimos los cerró el L7: antes se abrían).
+- **Alumno de la lista:** «Mis academias», la privada con huecos, el carrito y el checkout (5 % de cargo, sin créditos, «políticas de Academia QA»). Se paró antes de pagar; la reserva `pending_payment` que dejó caduca sola.
+- **Alumno fuera:** «Solo para alumnos» en la ficha y en el checkout directo.
+- **Móvil (375 px):** 10 pantallas de los cuatro roles sin scroll horizontal.
+- Sin errores en consola ni servidor. `pg_cron` de dev, 24 h por `jobname`: 19 jobs, 0 fallos.
+
 ## 3. Responsive (US-1601)
 
 Barrido automático de scroll horizontal —el síntoma que delata un layout roto— en **17 rutas** a

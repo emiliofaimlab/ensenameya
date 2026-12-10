@@ -23,6 +23,7 @@ type Respuesta = {
 };
 
 const TOPE = 200;
+const TANDA = 25;
 
 /**
  * A3 · §5 Alumnos · «Agregar»: un correo por línea → `academia_invitar_alumnos`
@@ -52,26 +53,49 @@ export function AgregarAlumnos({ academyId }: { academyId: string }) {
     e.preventDefault();
     if (correos.length === 0) return;
     setBusy(true);
-    // Sin red, `fetch` lanza: sin el `catch` el botón se quedaba en
-    // «Agregando…» para siempre.
-    const res = await fetch("/api/academia/alumnos", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ academyId, emails: correos }),
-    }).catch(() => null);
-    const body = (res ? await res.json().catch(() => ({})) : {}) as Partial<Respuesta> & {
-      error?: string;
+    // En tandas: el handler manda NTF-42 en serie (Resend) y tiene un tope de
+    // 60 s. Con 200 correos de una vez no llegaba; con 25 sobra margen.
+    const total: Respuesta = {
+      resultado: { vinculados: [], invitados: [], invalidos: [], ya_estaban: [] },
+      correos: { enviados: 0, sinCorreo: [], sinCredencial: false },
     };
+    let fallo: string | null = null;
+    let pendientes: string[] = [];
+    for (let i = 0; i < correos.length; i += TANDA) {
+      const tanda = correos.slice(i, i + TANDA);
+      // Sin red, `fetch` lanza: sin el `catch` el botón se quedaba en
+      // «Agregando…» para siempre.
+      const res = await fetch("/api/academia/alumnos", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ academyId, emails: tanda }),
+      }).catch(() => null);
+      const body = (res ? await res.json().catch(() => ({})) : {}) as Partial<Respuesta> & {
+        error?: string;
+      };
+      if (!res?.ok || !body.resultado || !body.correos) {
+        fallo = body.error ?? "No pudimos agregar a los alumnos.";
+        pendientes = correos.slice(i);
+        break;
+      }
+      for (const k of ["vinculados", "invitados", "invalidos", "ya_estaban"] as const) {
+        total.resultado[k].push(...body.resultado[k]);
+      }
+      total.correos.enviados += body.correos.enviados;
+      total.correos.sinCorreo.push(...body.correos.sinCorreo);
+      total.correos.sinCredencial ||= body.correos.sinCredencial;
+    }
     setBusy(false);
-    if (!res?.ok || !body.resultado || !body.correos) {
-      toast.error(body.error ?? "No pudimos agregar a los alumnos.");
+    if (fallo && pendientes.length === correos.length) {
+      toast.error(fallo);
       return;
     }
-    setResumen(body as Respuesta);
-    // Lo que no entró (correos mal escritos) se queda en la caja para
-    // corregirlo; el resto ya está en la lista.
-    setTexto(body.resultado.invalidos.join("\n"));
-    toast.success("Lista actualizada.");
+    setResumen(total);
+    // Lo que no entró (correos mal escritos, o la tanda que falló) se queda en
+    // la caja para corregirlo o reintentarlo; el resto ya está en la lista.
+    setTexto([...total.resultado.invalidos, ...pendientes].join("\n"));
+    if (fallo) toast.error(`${fallo} Quedaron ${pendientes.length} correos en la caja para reintentar.`);
+    else toast.success("Lista actualizada.");
     router.refresh();
   }
 

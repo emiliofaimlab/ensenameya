@@ -1,6 +1,8 @@
 import { headers } from "next/headers";
 
 import { requireTutorProfile } from "@/lib/auth/tutor";
+import { miAcademiaDeTutor } from "@/lib/tutor/mi-academia";
+import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { formatMoney } from "@/lib/catalog/format";
 import {
@@ -321,6 +323,10 @@ export default async function TutorPayoutsPage({
   // ~350 ms de `/tutor/reservas`. Trayéndolo en la guarda, los tres peldaños de
   // abajo se convierten en miembros del mismo `Promise.all`.
   const { userId, payoutCountry: paisDeCobro } = await requireTutorProfile();
+  // L7 · el tutor de academia no cobra por Enséñame Ya ni crea mentorías: su
+  // academia lo lleva (REQUERIMIENTOS §5). El menú ya lo ocultaba; esto cierra
+  // la URL directa, igual que `products/new`. `redirect` dentro de `(app)`.
+  if (await miAcademiaDeTutor()) redirect("/tutor");
 
   const supabase = await createClient();
   const [

@@ -473,6 +473,9 @@ const OCULTOS_TUTOR_DE_ACADEMIA = new Set([
   "/tutor/payouts",
   "/tutor#tus-ingresos",
   "/referidos",
+  // L7 · §7: no hay Clasificados para el tutor de academia (y `proponer_clase`
+  // ya le exige una oferta sin `academy_id`, que no tiene).
+  "/clasificados",
 ]);
 
 function sinLoDelIndependiente(items: Item[]): Item[] {

@@ -3,6 +3,8 @@ import Link from "next/link";
 import { PencilIcon, TriangleAlertIcon } from "lucide-react";
 
 import { requireTutorProfile } from "@/lib/auth/tutor";
+import { miAcademiaDeTutor } from "@/lib/tutor/mi-academia";
+import { redirect } from "next/navigation";
 import { getFormatoHora, getUserTimezone } from "@/lib/auth/server";
 import { createClient } from "@/lib/supabase/server";
 import { formatSessionTime } from "@/lib/booking";
@@ -93,6 +95,10 @@ function subtitulo(total: number, activas: number): string {
  */
 export default async function TutorProductsPage() {
   const { userId, approvalStatus } = await requireTutorProfile();
+  // L7 · el tutor de academia no cobra por Enséñame Ya ni crea mentorías: su
+  // academia lo lleva (REQUERIMIENTOS §5). El menú ya lo ocultaba; esto cierra
+  // la URL directa, igual que `products/new`. `redirect` dentro de `(app)`.
+  if (await miAcademiaDeTutor()) redirect("/tutor");
   // ⚠️ Ya no se lee `searchParams`: el filtro vive en el cliente
   // (`PanelFiltro`), igual que en Reservas. Un clic de chip ya no vuelve al
   // servidor a repetir estas tres consultas y las siete del menú para correr

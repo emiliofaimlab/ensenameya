@@ -7,7 +7,12 @@ import {
   getUserTimezone,
   requireUser,
 } from "@/lib/auth/server";
-import { getProductDetail } from "@/lib/catalog/queries";
+import { accesoALaOferta, getProductDetail } from "@/lib/catalog/queries";
+import {
+  AvisoNoReservable,
+  AvisoSoloAlumnos,
+  motivoNoReservable,
+} from "@/components/catalog/aviso-academia";
 import { AVISO_PRIVACIDAD_GRUPAL } from "@/lib/policy";
 import { perSessionLabel, sessionsLabel } from "@/lib/catalog/format";
 import { bookingFormatLabel, bookingTotal, tienePropuestaViva } from "@/lib/booking";
@@ -68,8 +73,50 @@ export default async function CheckoutPage({
   // su rama de tutor y su `?next=`, que es como divergen las guardas.
   if (user) await requireUser();
 
-  const product = await getProductDetail(productId);
-  if (!product) notFound();
+  // L7 · `acceso_a_la_oferta` en la MISMA tanda, como en `/reservar/<id>`: a
+  // quien entra directo aquí con una oferta de academia no reservable se le
+  // dice el motivo, en vez de dejar que `create_booking_line` lo pare sin
+  // explicar. Solo pinta: la barrera sigue siendo la BD.
+  const [product, acceso] = await Promise.all([
+    getProductDetail(productId),
+    accesoALaOferta(productId),
+  ]);
+  if (!product) {
+    if (
+      acceso?.academia &&
+      !acceso.puedeVer &&
+      acceso.motivo === "solo_alumnos"
+    ) {
+      return <AvisoSoloAlumnos academia={acceso.academia} conSesion={!!user} />;
+    }
+    notFound();
+  }
+
+  if (product.academyId && acceso?.puedeReservar === false) {
+    const academia = product.academia ?? acceso.academia ?? null;
+    return (
+      <div className="flex flex-col gap-3">
+        <h1 className="text-[28px] font-bold tracking-tight text-[#19191f]">
+          {product.title}
+        </h1>
+        <AvisoNoReservable
+          texto={motivoNoReservable(
+            acceso.motivo,
+            acceso.academia?.name ?? product.academia?.name ?? "La academia",
+          )}
+          academia={
+            acceso.motivo === "academia_no_disponible" ? null : academia
+          }
+        />
+        <Link
+          href={`/mentorias/${product.groupTemplateId ?? productId}`}
+          className="text-sm text-brand underline"
+        >
+          Volver a la mentoría
+        </Link>
+      </div>
+    );
+  }
 
   // RG-01 (24-oct) · la PLANTILLA grupal no se cobra: no tiene fechas hasta que
   // un alumno elige la hora (`abrir_clase_grupal`), y lo que se paga es la

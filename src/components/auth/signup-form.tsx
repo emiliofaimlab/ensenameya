@@ -26,6 +26,7 @@ import {
 } from "@/components/auth/field-classes";
 import { FieldError } from "@/components/form/field-error";
 import { guardarSignupPendiente } from "@/components/auth/signup-pendiente";
+import { olvidarInvitacion } from "@/app/api/academias/invitacion/[token]/olvidar";
 import {
   PASSWORD_MIN,
   describedBy,
@@ -196,6 +197,10 @@ export function SignupForm({
       setLoading(false);
       return;
     }
+
+    // L7: el correo de la invitación ya se usó; que no lo herede el siguiente
+    // que abra `/signup` en este equipo. Un fallo aquí no frena el alta.
+    await olvidarInvitacion().catch(() => {});
 
     if (data.session) {
       // Sesión inmediata (sin confirmación por correo).

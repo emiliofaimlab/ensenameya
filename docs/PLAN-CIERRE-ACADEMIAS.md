@@ -6,7 +6,7 @@
 | **Base** | rama `dev` (última migración `20261202120000_referidos_manuales.sql`) |
 | **Manda** | `docs/REQUERIMIENTOS.md` (RA-01…RA-25, §3–§8) y `docs/PLAN-ACADEMIAS-Y-GRUPALES.md` §13. Este documento **no añade requisitos**: ordena lo que falta para cumplirlos |
 | **Origen** | Auditoría del 9-dic: 4 auditores y 4 escépticos, requisito por requisito, con `fichero:línea`. Plan: 6 agentes detallaron los lotes y un crítico los cruzó contra el .md. Las contradicciones entre ellos ya están resueltas aquí |
-| **Estado** | ✅ Aprobado el 9-dic. **Lotes 1 a 5 terminados en `dev`**: ver §8 |
+| **Estado** | ✅ Aprobado el 9-dic. **Lotes 1 a 5 y 7 terminados en `dev`**; el 6 espera la D-6 de Emilio. Ver §8 |
 
 ## 0. Las tres reglas de este cierre
 
@@ -429,3 +429,46 @@ El §9 de `REQUERIMIENTOS.md`, tal cual: cuenta de empresa, varios administrador
 **Verificado:** el QA está en `docs/QA-LANZAMIENTO.md` §2.10. Pasan typecheck, lint, los 23 `check:*` y el build.
 
 **Pendiente (L7):** la ocupación no resta los bloqueos (`availability_exceptions`). Lo dice un comentario `ponytail` en la función.
+
+### Lote 7 · 10-dic-2026 · ✅ en `dev` · informe para aprobación
+
+**Veredicto:** academias, sin las grupales del L6, quedan listas para que Jose las apruebe. Nada pasa a producción sin esa aprobación (§0, regla 3).
+
+**Migración `20261210120000`**, aplicada a dev y registrada:
+- `get_available_slots` no da huecos de una oferta de academia a quien no puede verla (la regla es `acceso_a_la_oferta`).
+- La ocupación de `academia_estadisticas` resta los bloqueos del tutor.
+
+**Pantallas:**
+- La cookie `ey-invitacion` se borra al terminar el alta.
+- El checkout directo de una oferta no reservable explica el motivo.
+- El panel vacío de `/academias/<slug>` habla de la academia.
+- La carga del portal conserva `?a=` en «Ver como».
+- Invitar alumnos va en tandas de 25 (el handler tiene 60 s y manda NTF-42 en serie).
+- El tutor de academia ya no abre `/tutor/payouts` ni `/tutor/products` por URL, y no ve «Clasificados» (`proponer_clase` ya le exige una oferta sin `academy_id`).
+
+**Cuentas de QA:** `supabase/seed/dev-academia-qa.sql` (owner, 2 tutores, 5 alumnos en lista, 1 fuera, 1 independiente).
+
+**Verificado** (detalle en `docs/QA-LANZAMIENTO.md` §2.11):
+- 536 casos SQL revertidos en verde, entre ellos la matriz de RLS nueva (265 celdas) y el invariante del dinero.
+- Recorrido con sesiones reales de los cuatro roles, más anónimo y admin, en escritorio y a 375 px.
+- Typecheck, lint, los 23 `check:*` y el build.
+- `pg_cron` sin fallos.
+
+**No cubierto:**
+- Dispositivos reales (Safari iOS, Chrome Android): solo emulación.
+- La galería de capturas lado a lado: la línea gráfica se comparó pantalla por pantalla en cada lote, no en una galería.
+- Las tandas de 200 invitaciones con Resend de verdad: mandaría 200 correos reales.
+
+**Para decidir (Jose):**
+
+| Tema | Hoy |
+| :-- | :-- |
+| `home_stats` cuenta a los tutores de academia | los cuenta |
+| El tutor de academia ve «Descargables», «Recursos para redes» y «Regalar» | visibles |
+| Retirar una propuesta de perfil, quitar el logo, color de marca como texto libre | como está |
+| La ocupación cuenta días anteriores al alta del tutor (sus reglas × días del periodo) | menor |
+
+**Para Emilio:** la D-6 (desbloquea el L6), NTF-50 al tutor, el reembolso parcial de sesiones sueltas de una asignada, NTF-03 al reaprobar y `requires_branch` de MX.
+
+**Limpieza:** borrar `src/app/(app)/tutor/layout.tsx`, que está vacío.
+
