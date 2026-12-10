@@ -6,7 +6,7 @@
 | **Base** | rama `dev` (última migración `20261202120000_referidos_manuales.sql`) |
 | **Manda** | `docs/REQUERIMIENTOS.md` (RA-01…RA-25, §3–§8) y `docs/PLAN-ACADEMIAS-Y-GRUPALES.md` §13. Este documento **no añade requisitos**: ordena lo que falta para cumplirlos |
 | **Origen** | Auditoría del 9-dic: 4 auditores y 4 escépticos, requisito por requisito, con `fichero:línea`. Plan: 6 agentes detallaron los lotes y un crítico los cruzó contra el .md. Las contradicciones entre ellos ya están resueltas aquí |
-| **Estado** | ✅ Aprobado el 9-dic. **Lotes 1 a 4 terminados en `dev`**: ver §8 |
+| **Estado** | ✅ Aprobado el 9-dic. **Lotes 1 a 5 terminados en `dev`**: ver §8 |
 
 ## 0. Las tres reglas de este cierre
 
@@ -412,3 +412,20 @@ El §9 de `REQUERIMIENTOS.md`, tal cual: cuenta de empresa, varios administrador
 | `get_available_slots` podría enseñar los huecos de una privada a un anónimo | L7 |
 | Texto del panel vacío en `/academias/<slug>`: dice «Este tutor…» | L7 |
 | `home_stats` cuenta también a los tutores de academia | decidir |
+
+### Lote 5 · 10-dic-2026 · ✅ en `dev`
+
+**Migración `20261209200000`:** aplicada a dev y registrada.
+- **`bookings.cancelled_by`.** Lo pone el trigger `bookings_quien_cancela` según `auth.uid()`, así que no hace falta tocar los ~70 sitios que cancelan. Sin sesión, es `sistema`. Lo anterior queda en null, que la pantalla muestra como «sin dato». Un `completed → refunded` no cuenta como cancelación.
+- **`academia_estadisticas`**: devuelve todo el §8 y la asistencia de las asignadas. Admite periodo y tutor, y pasa por la puerta del portal.
+- **`admin_comparativa_academias`**: solo para el admin.
+
+**Pantallas:**
+- `src/components/estadisticas/estadisticas.tsx` es el componente compartido; `admin/stats` lo usa sin cambiar lo que pinta.
+- `/academia/estadisticas`, con su entrada en el menú.
+- Bloque «Últimos 30 días» en el Resumen.
+- `/admin/academias/estadisticas`, con la comparativa y la comisión total, y un bloque en la ficha.
+
+**Verificado:** el QA está en `docs/QA-LANZAMIENTO.md` §2.10. Pasan typecheck, lint, los 23 `check:*` y el build.
+
+**Pendiente (L7):** la ocupación no resta los bloqueos (`availability_exceptions`). Lo dice un comentario `ponytail` en la función.

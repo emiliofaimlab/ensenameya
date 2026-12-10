@@ -452,6 +452,34 @@ Los 12 salen de 14 − 2: Teresa y Tobías dejan el directorio. Con el corte de 
 - El checkout sin créditos y con el aviso de las políticas.
 - El enlace de invitación con la cookie.
 
+### 2.10 🟢 Academias · Lote 5 (estadísticas) — ejecutado contra dev (10-dic-2026)
+
+**`scripts/qa/academias-l5-estadisticas.sql`: 12/12 PASS.** Siembra a mano un periodo de 15 días y compara `academia_estadisticas` contra el cálculo hecho en SQL:
+- Ingresos de 5000 de bruto, sin el 5 % del alumno, con 1000 de comisión y 4000 de neto.
+- Reservas por estado.
+- Cancelaciones por quién: alumno, tutor, academia, sistema y «sin dato».
+- Sesiones y ausencias.
+- Alumnos de la lista frente a los del marketplace.
+- Ocupación: 3 h reservadas sobre 44 disponibles.
+- Calificación de 4,50.
+- Asistencia de las clases asignadas.
+- El filtro por tutor.
+- Un `completed → refunded` no se cuenta como cancelación.
+- La puerta: un alumno recibe 42501, y la comparativa solo la abre el admin.
+
+Los QA del L3 (23/23 y 21/21) y del L4 (22/22) siguen en verde con el trigger nuevo. Las corridas de `pg_cron` de las 3 h siguientes fueron 0 fallos, `expire-stale-bookings` incluido.
+
+**Academia Piloto a mano** (90 días): 1 reserva confirmada, 1 pago de 0 (gratis), 0 sesiones en el periodo (son futuras) y 13 h disponibles de Teresa (1 h los lunes × 13). Coincide con la pantalla.
+
+**Navegador, contra el build, con el admin en «Ver como»:**
+- `/academia/estadisticas`, con periodo y filtro por tutor.
+- El bloque «Últimos 30 días» del Resumen.
+- `/admin/academias/estadisticas`.
+- El bloque de la ficha del admin.
+- `?from=2099-01-01` vuelve a los 30 días en vez de fallar.
+- Móvil sin desbordamiento.
+- Sin errores en la consola ni en el servidor.
+
 ## 3. Responsive (US-1601)
 
 Barrido automático de scroll horizontal —el síntoma que delata un layout roto— en **17 rutas** a

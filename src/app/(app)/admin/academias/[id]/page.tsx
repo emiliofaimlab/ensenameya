@@ -4,13 +4,21 @@ import { notFound } from "next/navigation";
 import { requireRole } from "@/lib/auth/server";
 import { leerAcademias } from "@/lib/admin/academias";
 import { AdminShell } from "@/components/layout/admin-shell";
-import { PanelCard, PanelCardTitle, StatusPill } from "@/components/layout/panel-shell";
+import { createClient } from "@/lib/supabase/server";
+import { PanelCard, PanelCardTitle, PanelRow, StatusPill } from "@/components/layout/panel-shell";
+import {
+  calificacionTexto,
+  porMoneda,
+  type EstadisticasAcademia,
+} from "@/components/estadisticas/estadisticas";
 import { ESTADO_ACADEMIA } from "../estado";
 import { CambiosPendientes } from "../cambios-pendientes";
 import { FormularioAcademia } from "../formulario-academia";
 import { AccionesAcademia } from "./acciones-academia";
 
 export const metadata = { title: "Academia · Admin · Enséñame Ya" };
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** A2 · editar, permisos, aprobación pendiente y «Ver como la academia». */
 export default async function AdminAcademiaPage({
@@ -22,9 +30,21 @@ export default async function AdminAcademiaPage({
   searchParams: Promise<{ administrador?: string }>;
 }) {
   await requireRole("admin");
-  const [{ id }, { administrador: alta }, todas] = await Promise.all([params, searchParams, leerAcademias()]);
+  const [{ id }, { administrador: alta }] = await Promise.all([params, searchParams]);
+  // L5 · las estadísticas (30 días UTC) en paralelo con la lista: sin ola nueva.
+  // Un id que no es uuid no llega a la RPC (22P02 iría a error.tsx, no a 404).
+  const supabase = await createClient();
+  const [todas, stats] = await Promise.all([
+    leerAcademias(),
+    UUID.test(id)
+      ? supabase.rpc("academia_estadisticas", { p_academy: id })
+      : Promise.resolve(null),
+  ]);
   const a = todas.find((x) => x.id === id);
-  if (!a) notFound();
+  if (!a || !stats) notFound();
+  // Regla de oro 10: un fallo no se pinta como «cero ingresos».
+  if (stats.error) throw stats.error;
+  const kpis = stats.data as unknown as EstadisticasAcademia;
 
   const estado = ESTADO_ACADEMIA[a.status] ?? { label: a.status, tone: "neutral" as const };
   const t = (v: string | number | null) => (v === null ? "" : String(v));
@@ -64,6 +84,32 @@ export default async function AdminAcademiaPage({
           </p>
         </PanelCard>
       ) : null}
+
+      <PanelCard>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <PanelCardTitle>Últimos 30 días</PanelCardTitle>
+          <Link
+            href="/admin/academias/estadisticas"
+            className="text-[13px] font-semibold text-brand-foreground hover:underline"
+          >
+            Comparar con las demás academias
+          </Link>
+        </div>
+        <dl className="mt-3 grid gap-x-6 gap-y-2 text-[13px] sm:grid-cols-2">
+          <PanelRow label="Ingresos brutos" value={porMoneda(kpis.ingresos, "bruto")} />
+          <PanelRow label="Comisión de Enséñame Ya" value={porMoneda(kpis.ingresos, "comision_ey")} />
+          <PanelRow label="Neto de la academia" value={porMoneda(kpis.ingresos, "neto")} />
+          <PanelRow label="Sesiones completadas" value={kpis.sesiones.completadas} />
+          <PanelRow
+            label="Alumnos con clases"
+            value={`${kpis.alumnos.total} (${kpis.alumnos.de_la_lista} de la lista · ${kpis.alumnos.marketplace} marketplace)`}
+          />
+          <PanelRow
+            label="Calificación media"
+            value={calificacionTexto(kpis.calificacion.media, kpis.calificacion.resenas)}
+          />
+        </dl>
+      </PanelCard>
 
       <PanelCard id="administrador">
         <PanelCardTitle>Permisos</PanelCardTitle>

@@ -400,6 +400,7 @@ export const ACADEMIA_ITEMS: Item[] = [
   { href: "/academia/reservas", label: "Reservas", icon: TicketIcon },
   { href: "/academia/chat", label: "Chat", icon: MessageSquareIcon },
   { href: "/academia/ingresos", label: "Ingresos", icon: WalletIcon },
+  { href: "/academia/estadisticas", label: "Estadísticas", icon: BarChart3Icon },
 ];
 
 /**

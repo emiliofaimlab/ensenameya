@@ -43,12 +43,20 @@ export default async function AdminAcademiasPage({
       title="Academias"
       description="Las academias aliadas, su acuerdo y su actividad. Las reservas e ingresos son del mes en curso (UTC); los ingresos, por moneda y sin el cargo por servicio del alumno."
       actions={
-        <Link
-          href="/admin/academias/nueva"
-          className="inline-flex h-[38px] items-center rounded-[8px] bg-brand px-4 text-[13.5px] font-semibold hover:bg-brand/90"
-        >
-          Crear academia
-        </Link>
+        <div className="flex items-center gap-3">
+          <Link
+            href="/admin/academias/estadisticas"
+            className="text-[13px] font-semibold text-brand-foreground hover:underline"
+          >
+            Estadísticas
+          </Link>
+          <Link
+            href="/admin/academias/nueva"
+            className="inline-flex h-[38px] items-center rounded-[8px] bg-brand px-4 text-[13.5px] font-semibold hover:bg-brand/90"
+          >
+            Crear academia
+          </Link>
+        </div>
       }
     >
       {pendientes.length > 0 ? (

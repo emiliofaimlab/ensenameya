@@ -565,6 +565,7 @@ export type Database = {
           cancel_reason: string | null
           cancellation_policy: Json | null
           cancelled_at: string | null
+          cancelled_by: string | null
           completed_at: string | null
           created_at: string
           currency: string
@@ -596,6 +597,7 @@ export type Database = {
           cancel_reason?: string | null
           cancellation_policy?: Json | null
           cancelled_at?: string | null
+          cancelled_by?: string | null
           completed_at?: string | null
           created_at?: string
           currency: string
@@ -626,6 +628,7 @@ export type Database = {
           cancel_reason?: string | null
           cancellation_policy?: Json | null
           cancelled_at?: string | null
+          cancelled_by?: string | null
           completed_at?: string | null
           created_at?: string
           currency?: string
@@ -4161,6 +4164,15 @@ export type Database = {
         Args: { p_academy: string; p_datos: Json; p_tutor: string }
         Returns: undefined
       }
+      academia_estadisticas: {
+        Args: {
+          p_academy: string
+          p_desde?: string
+          p_hasta?: string
+          p_tutor?: string
+        }
+        Returns: Json
+      }
       academia_estado_oferta: {
         Args: { p_academy: string; p_estado: string; p_product: string }
         Returns: undefined
@@ -4456,6 +4468,10 @@ export type Database = {
           reservados: number
           vencidos_sin_postulacion: number
         }[]
+      }
+      admin_comparativa_academias: {
+        Args: { p_desde?: string; p_hasta?: string }
+        Returns: Json
       }
       admin_contact_user: {
         Args: { p_message: string; p_report_id?: string; p_user_id: string }

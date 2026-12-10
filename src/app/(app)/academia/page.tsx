@@ -12,6 +12,10 @@ import {
   type PillTone,
 } from "@/components/layout/panel-shell";
 import { SupportCard } from "@/components/support/support-card";
+import {
+  KpisDeAcademia,
+  type EstadisticasAcademia,
+} from "@/components/estadisticas/estadisticas";
 
 export const metadata = { title: "Mi academia · Enséñame Ya" };
 
@@ -27,7 +31,8 @@ export const metadata = { title: "Mi academia · Enséñame Ya" };
  *  Los pendientes salen de `academia_resumen()` (`20261209160000`): días libres
  *  por decidir (RA-14), reservas «Sin tutor» con sesión futura (RA-17),
  *  invitaciones sin aceptar y perfil en revisión con el motivo del rechazo
- *  (RA-06). Las estadísticas del §8 llegan con A5 (Lote 5).
+ *  (RA-06).
+ *  Los KPI de los últimos 30 días salen de `academia_estadisticas()` (L5).
  * ═══════════════════════════════════════════════════════════════════════════
  */
 
@@ -65,13 +70,18 @@ export default async function AcademiaResumenPage({
   const { academia, academyId, verComoId } = await requireAcademiaPropia(a);
   const supabase = await createClient();
 
-  const { data, error } = await supabase.rpc("academia_resumen", {
-    p_academy: academyId,
-  });
+  // L5 · los KPI de los últimos 30 días van EN PARALELO con el resumen: misma
+  // ola, ninguna profundidad nueva.
+  const [{ data, error }, stats] = await Promise.all([
+    supabase.rpc("academia_resumen", { p_academy: academyId }),
+    supabase.rpc("academia_estadisticas", { p_academy: academyId }),
+  ]);
   // Regla de oro 10: si falla, esta pantalla diría «nada espera tu respuesta»,
   // que es la mentira más creíble posible. Mejor la pantalla de error.
   if (error) throw error;
+  if (stats.error) throw stats.error;
   const r = data as unknown as Resumen;
+  const kpis = stats.data as unknown as EstadisticasAcademia;
 
   const enlace = (ruta: string) => enlaceAcademia(ruta, verComoId);
 
@@ -184,6 +194,20 @@ export default async function AcademiaResumenPage({
           </StatusPill>
         </PanelCard>
       ) : null}
+
+      {/* L5 · A5 · los últimos 30 días (UTC); el detalle, en Estadísticas. */}
+      <PanelCard>
+        <h2 className="text-base font-semibold text-[#19191f]">Últimos 30 días</h2>
+        <div className="mt-3.5">
+          <KpisDeAcademia stats={kpis} />
+        </div>
+        <Link
+          href={enlace("/academia/estadisticas")}
+          className="mt-3 block text-[12.5px] font-medium text-brand-foreground hover:underline"
+        >
+          Ver estadísticas →
+        </Link>
+      </PanelCard>
 
       {/* Dos columnas, como `tutor/page.tsx` §1.4: el ORDEN DEL DOM es el de
           móvil (primero lo que pide acción) y `lg:order-*` solo coloca las

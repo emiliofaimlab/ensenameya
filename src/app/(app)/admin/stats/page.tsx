@@ -6,6 +6,13 @@ import { formatMoney } from "@/lib/catalog/format";
 import { cn } from "@/lib/utils";
 import { PanelCard } from "@/components/layout/panel-shell";
 import { AdminShell } from "@/components/layout/admin-shell";
+import {
+  ChipsDePeriodo,
+  PRESETS,
+  Stat,
+  asDay,
+  fromFor,
+} from "@/components/estadisticas/estadisticas";
 
 export const metadata = { title: "Estadísticas · Enséñame Ya" };
 
@@ -35,26 +42,6 @@ type Stats = {
 
 type WeekRow = { week_start: string; currency: string; gmv: number };
 type CatRow = { name: string; bookings: number };
-
-/** Un mismo `YYYY-MM-DD` inválido no debe llegar a la RPC como fecha rota. */
-function asDay(v?: string): string | undefined {
-  if (!v || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return undefined;
-  return Number.isNaN(new Date(`${v}T00:00:00Z`).getTime()) ? undefined : v;
-}
-
-/** Presets del Figma (228:51): días hacia atrás desde hoy. */
-const PRESETS = [
-  { id: "7", label: "7 días", days: 7 },
-  { id: "30", label: "30 días", days: 30 },
-  { id: "90", label: "90 días", days: 90 },
-  { id: "365", label: "Año", days: 365 },
-] as const;
-
-function fromFor(days: number): string {
-  const from = new Date();
-  from.setUTCDate(from.getUTCDate() - days);
-  return from.toISOString().slice(0, 10);
-}
 
 /**
  * US-1105 (SCR-AD13) — KPIs globales con chips de período y los dos gráficos
@@ -95,36 +82,11 @@ export default async function AdminStatsPage({
   return (
     <AdminShell title="Estadísticas globales" description="KPIs de la plataforma.">
       {/* Chips de período (228:51). */}
-      <div className="flex flex-wrap gap-2">
-        {PRESETS.map((x) => {
-          const on = sp.p === x.id;
-          return (
-            <Link
-              key={x.id}
-              href={`/admin/stats?p=${x.id}`}
-              className={cn(
-                "inline-flex h-9 items-center rounded-full border px-4 text-[13px] transition-colors",
-                on
-                  ? "border-brand bg-brand font-semibold text-white"
-                  : "border-[#e0e0e0] bg-card text-[#6b6b6b] hover:border-brand hover:text-brand",
-              )}
-            >
-              {x.label}
-            </Link>
-          );
-        })}
-        <Link
-          href="/admin/stats"
-          className={cn(
-            "inline-flex h-9 items-center rounded-full border px-4 text-[13px] transition-colors",
-            !sp.p && !from
-              ? "border-brand bg-brand font-semibold text-white"
-              : "border-[#e0e0e0] bg-card text-[#6b6b6b] hover:border-brand hover:text-brand",
-          )}
-        >
-          Todo
-        </Link>
-      </div>
+      <ChipsDePeriodo
+        activo={sp.p}
+        hrefDe={(id) => `/admin/stats?p=${id}`}
+        todo={{ href: "/admin/stats", on: !sp.p && !from }}
+      />
 
       {/* KPIs (228:60): actividad + dinero por moneda (RN-13). */}
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
@@ -271,16 +233,5 @@ export default async function AdminStatsPage({
         )}
       </PanelCard>
     </AdminShell>
-  );
-}
-
-function Stat({ label, value }: { label: string; value: string }) {
-  return (
-    <PanelCard className="p-5">
-      <p className="text-xs text-[#6b6b6b]">{label}</p>
-      <p className="mt-1.5 truncate text-[22px] font-bold text-[#19191f] tabular-nums">
-        {value}
-      </p>
-    </PanelCard>
   );
 }
