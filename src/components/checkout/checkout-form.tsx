@@ -226,6 +226,7 @@ export function CheckoutForm({
   aceptaSola,
   avisoGrupal,
   grupal,
+  sinCreditos = false,
 }: {
   productId: string;
   /**
@@ -321,6 +322,12 @@ export function CheckoutForm({
   /** M12 · clase grupal: textos de cupo y su política (de ciclo o de fecha
    *  suelta). `minimo` = la clase tiene `min_seats`. */
   grupal?: { ciclo: boolean; minimo?: boolean };
+  /**
+   * L4 · RA-13 · oferta de una academia: ni créditos ni regalos. No se monta
+   * `SelectorDeCredito` y el cobro se abre directo, como para quien no tiene
+   * ningún crédito. La BD es la que lo impide; esto evita ofrecerlo.
+   */
+  sinCreditos?: boolean;
 }) {
   const [apertura, setApertura] = useState<Apertura>({ fase: "abriendo" });
   /**
@@ -336,7 +343,9 @@ export function CheckoutForm({
    * pago» esté apagado, para que nadie abra —y selle— el cobro un segundo antes
    * de ver el crédito que podía aplicar.
    */
-  const [credito, setCredito] = useState<CambioDeCredito | null>(null);
+  const [credito, setCredito] = useState<CambioDeCredito | null>(
+    sinCreditos ? { tipo: "sin-credito" } : null,
+  );
   /**
    * Cuánto de este cobro lo pone un crédito, según lo que devolvió
    * `aplicar_credito` EN EL SERVIDOR. No es una cuenta del navegador y no decide
@@ -651,7 +660,10 @@ export function CheckoutForm({
        * Quien no tiene ni un crédito (casi todos) no nota nada: se sigue de
        * largo a la línea de abajo y la pantalla queda como estaba.
        */
-      const preguntar = await hayQueElegirCredito(supabase, bookingId);
+      // RA-13 · en una oferta de academia no hay crédito que elegir.
+      const preguntar = sinCreditos
+        ? false
+        : await hayQueElegirCredito(supabase, bookingId);
       // El selector ya decidió por su cuenta mientras esto viajaba.
       if (decidido.current) return;
       decidido.current = true;
@@ -671,7 +683,16 @@ export function CheckoutForm({
     // entre `create_booking` y el checkout, cortar dejaría la reserva creada y
     // sin cobro abierto, que es peor que terminar y no pintar nada.
     void abrir(alumnoId);
-  }, [clave, productId, slots, alumnoId, tutorId, durationMin, abrirCobro]);
+  }, [
+    clave,
+    productId,
+    slots,
+    alumnoId,
+    tutorId,
+    durationMin,
+    abrirCobro,
+    sinCreditos,
+  ]);
 
   /**
    * Camino simulado (`payment_routing_rules` aún en 'simulated'): no hay
@@ -974,8 +995,9 @@ export function CheckoutForm({
             al pago» otra vez — el ping-pong que el cliente reportó como «no me
             deja reservar». Sin crédito de por medio no hay nada que elegir, así
             que no se monta. */}
-        {apertura.fase === "eligiendo" ||
-        (apertura.fase === "credito" && apertura.creditoTotal > 0) ? (
+        {!sinCreditos &&
+        (apertura.fase === "eligiendo" ||
+          (apertura.fase === "credito" && apertura.creditoTotal > 0)) ? (
           <SelectorDeCredito
             bookingId={apertura.bookingId}
             onCambio={alCambiarElCredito}

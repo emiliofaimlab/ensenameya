@@ -6,7 +6,7 @@
 | **Base** | rama `dev` (última migración `20261202120000_referidos_manuales.sql`) |
 | **Manda** | `docs/REQUERIMIENTOS.md` (RA-01…RA-25, §3–§8) y `docs/PLAN-ACADEMIAS-Y-GRUPALES.md` §13. Este documento **no añade requisitos**: ordena lo que falta para cumplirlos |
 | **Origen** | Auditoría del 9-dic: 4 auditores y 4 escépticos, requisito por requisito, con `fichero:línea`. Plan: 6 agentes detallaron los lotes y un crítico los cruzó contra el .md. Las contradicciones entre ellos ya están resueltas aquí |
-| **Estado** | ✅ Aprobado el 9-dic. **Lotes 1, 2 y 3 terminados en `dev`**: ver §8 |
+| **Estado** | ✅ Aprobado el 9-dic. **Lotes 1 a 4 terminados en `dev`**: ver §8 |
 
 ## 0. Las tres reglas de este cierre
 
@@ -372,3 +372,43 @@ El §9 de `REQUERIMIENTOS.md`, tal cual: cuenta de empresa, varios administrador
 | ¿NTF-50 también al tutor? ¿Reembolso parcial al cancelar sesiones sueltas de una asignación pagada? Hoy solo se deja cancelarla entera | Emilio |
 | Un tutor reinvitado y reaprobado no recibe el segundo NTF-03 «aprobado» (la clave de idempotencia es de por vida) | Emilio |
 | `src/app/(app)/tutor/layout.tsx` quedó vacío (solo devuelve `children`): borrarlo | limpieza |
+
+### Lote 4 · 9-dic-2026 · ✅ en `dev`
+
+**Migraciones aplicadas a dev y registradas:**
+
+`20261209190000` · lo público:
+- `products_select_academia`: la lista solo ve las activas de una academia activa.
+- `tutors_public` sin tutores de academia.
+- `acceso_a_la_oferta` (RA-07).
+- `home_testimonials` y `academies_public` solo con lo público.
+
+`20261209190100` · las vitrinas vuelven a independientes:
+- Las academias sin administrador, sin lista y sin ofertas propias sueltan a sus tutores y pasan a `draft`.
+- Las detecta por esas tres condiciones, no por nombre, así que en prod se aplica igual.
+
+**Pantallas:**
+- Las superficies públicas filtran `visibility = 'public'` explícitamente (§6): catálogo, búsqueda, home, categorías, ficha del tutor, sitemap y regalar.
+- El sitemap usa un cliente anónimo.
+- Tarjeta «{Academia} · con {tutor}».
+- Aviso RA-07 en `/mentorias` y en `/reservar`.
+- Sin «Regalar» ni créditos en ofertas de academia (RA-13).
+- D-8 en `/tutores/<slug>`.
+- `/academias/<slug>`: políticas, «Solo para alumnos», y un panel de reserva sin las asignadas ni las de una academia sin acuerdo.
+- `/mis-academias`, su bloque en `/app` y su entrada en el menú.
+- `GET /api/academias/invitacion/<token>`: el token va en una cookie httpOnly de 30 min y nunca en la URL de una página; `/signup` precarga el correo y la plaza se vincula por correo confirmado. Los correos NTF-41/42 apuntan ahí.
+- Aviso legal de la academia en el checkout.
+
+**Verificado:** QA en `docs/QA-LANZAMIENTO.md` §2.9. Typecheck, lint, los 23 `check:*` y el build pasan.
+
+**Pendientes:**
+
+| Pendiente | Lote |
+| :-- | :-- |
+| Ver con la sesión de un alumno de la lista: «Mis academias», «Solo para alumnos», el checkout sin créditos y el enlace de invitación | L7 o ahora, con sesión |
+| La cookie `ey-invitacion` no se borra al terminar el alta: caduca sola a los 30 min. En un equipo compartido, `/signup` precargaría el correo del invitado anterior | L7 |
+| El owner de una academia suspendida sigue viendo sus ofertas públicas en el catálogo (solo él) | aceptado |
+| Entrar directo a `/reservar/<id>/checkout` de una oferta no reservable: lo para `create_booking_line`, sin el aviso con el motivo | L7 |
+| `get_available_slots` podría enseñar los huecos de una privada a un anónimo | L7 |
+| Texto del panel vacío en `/academias/<slug>`: dice «Este tutor…» | L7 |
+| `home_stats` cuenta también a los tutores de academia | decidir |

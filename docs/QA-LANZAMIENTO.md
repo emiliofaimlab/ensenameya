@@ -414,6 +414,44 @@ El L1 (`academias.sql`, 40/40) se repitió tras el L3. Los jobs de `pg_cron`: si
 - El panel de Teresa como tutora de academia: menú, aviso, verificación con solo la identidad y aceptar una invitación.
 - Pagar una asignada de pago.
 
+### 2.9 🟢 Academias · Lote 4 (lo público) — ejecutado contra dev (9-dic-2026)
+
+`scripts/qa/academias-l4-publico.sql`: **22/22 PASS**.
+- Lo que ve cada uno de una privada y de una pública de academia: anónimo, ajeno, alumno de la lista, owner, admin de EY, quien reservó y quien salió de la lista.
+- Academia suspendida (P7).
+- Entre academias: el owner y un alumno de B no ven la privada de A.
+- `tutors_public` sin los tutores de academia.
+- Las independientes intactas.
+- `acceso_a_la_oferta` (RA-07) en sus nueve ramas.
+- `home_testimonials` deja de mostrar reseñas de las privadas y de las academias suspendidas.
+
+Antes y después, como anónimo en dev:
+
+| | Antes | Después |
+| :-- | :-- | :-- |
+| Ofertas visibles | 33 | 33 |
+| Testimonios de la home | 7 | 7 |
+| `tutors_public` | 14 | 12 |
+
+Los 12 salen de 14 − 2: Teresa y Tobías dejan el directorio. Con el corte de `20261209190000` salían también los 5 de las vitrinas del 15-sep, y `20261209190100` los devolvió (decisión de Jose: desligarlos).
+
+⚠️ El único FAIL de la primera corrida (P7) era del test: la siembra reserva la pública con S1, y quien reservó la sigue viendo por `products_select_booked`, como debe.
+
+**Navegador, contra el build** (anónimo, 3008):
+- La privada `QA L2 · Inglés para colegios` muestra «Esta clase es solo para alumnos de Academia Piloto» (RA-07).
+- `/tutores` no trae a Teresa y sí a Sofía Marín (vitrina desligada).
+- `/academias` solo muestra Academia Piloto, con 0 mentorías públicas.
+- `/academias/academia-nexo` da 404.
+- La ficha de Teresa dice «Da clases con Academia Piloto» y no enseña la privada.
+- El sitemap no lleva la privada ni Nexo.
+- Sin errores en la consola ni en el servidor.
+
+**Sin verificar en pantalla** (hace falta la sesión de un alumno de la lista, p. ej. Laura):
+- «Mis academias», su bloque en `/app` y su entrada en el menú.
+- La sección «Solo para alumnos» de la academia.
+- El checkout sin créditos y con el aviso de las políticas.
+- El enlace de invitación con la cookie.
+
 ## 3. Responsive (US-1601)
 
 Barrido automático de scroll horizontal —el síntoma que delata un layout roto— en **17 rutas** a

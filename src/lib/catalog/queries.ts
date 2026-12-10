@@ -100,7 +100,29 @@ export type ProductCardData = {
    * tiene fechas propias, la hora la elige el alumno (RG-01, 24-oct).
    */
   grupal?: GrupalInfo | null;
+  /**
+   * L4 · RA-06 · la academia de la mentoría, para «{Academia} · con {tutor}».
+   * `null` en las independientes. Sale del embed con la FK NOMBRADA
+   * `academies!products_academy_id_fkey` (regla 10: `bookings` también une
+   * `products` con `academies`). La RLS de `academies` solo deja ver las
+   * ACTIVAS, así que una academia suspendida también llega como `null`.
+   */
+  academia: AcademiaMarca | null;
 };
+
+/** L4 · lo que una tarjeta o una ficha enseñan de la academia. */
+export type AcademiaMarca = { name: string; slug: string };
+
+/** `products.visibility` llega como `text`: se estrecha cerrando hacia privada. */
+export type Visibilidad = "public" | "private";
+const comoVisibilidad = (v: string | null | undefined): Visibilidad =>
+  v === "public" ? "public" : "private";
+
+/**
+ * L4 · embed de la academia en cualquier `select` de `products`. FK NOMBRADA
+ * (regla 10); va en una const para que todas las tarjetas lo pidan igual.
+ */
+const ACADEMIA_EMBED = "academia:academies!products_academy_id_fkey(name, slug)" as const;
 
 /**
  * G2 · lo que el catálogo enseña de una clase grupal, de `group_classes_public`
@@ -135,6 +157,17 @@ export type ProductDetail = ProductCardData & {
    * la nacida.
    */
   groupTemplateId: string | null;
+  /**
+   * L4 · `products.academy_id`. No es lo mismo que `academia`: con la academia
+   * suspendida el embed llega `null` (RLS) y esto no. La ficha esconde
+   * «Regalar» y los créditos con esto (RA-13), no con la marca.
+   */
+  academyId: string | null;
+  /**
+   * L4 · RA-07. La ficha NO filtra por visibilidad: el alumno de la lista
+   * tiene que poder abrir y reservar la privada. Quien pinta decide.
+   */
+  visibility: Visibilidad;
   /** RG-03/04 · cupo máximo y mínimo; solo en grupales (plantilla o nacida). */
   capacity: number | null;
   minSeats: number | null;
@@ -194,6 +227,10 @@ function mapProductCard(r: {
   level?: string | null;
   language?: string | null;
   product_categories: { categories: CategoryTag | null }[] | null;
+  // L4 · obligatorio por lo mismo que `auto_accept_bookings`: un `select` que
+  // olvide `ACADEMIA_EMBED` no compila, en vez de pintar una oferta de academia
+  // como independiente.
+  academia: AcademiaMarca | null;
 }): ProductCardData {
   return {
     id: r.id,
@@ -209,6 +246,7 @@ function mapProductCard(r: {
     language: r.language ?? null,
     autoAccept: r.auto_accept_bookings,
     categories: toCategoryTags(r.product_categories),
+    academia: r.academia ? { name: r.academia.name, slug: r.academia.slug } : null,
   };
 }
 
@@ -420,6 +458,11 @@ async function withProductFacts(rows: TutorRow[]): Promise<FeaturedTutor[]> {
       "tutor_id, price_amount, currency, product_categories(categories(slug, name))",
     )
     .eq("status", "active")
+    // L4 · §6: la RLS deja a la lista ver las privadas de su academia; el
+    // «desde $X» de una tarjeta pública no puede salir de una de ellas. Las
+    // clases nacidas de una grupal tampoco son oferta (RG-01).
+    .eq("visibility", "public")
+    .is("group_template_id", null)
     .in(
       "tutor_id",
       rows.map((r) => r.profile_id),
@@ -527,6 +570,7 @@ export async function listApprovedTutors(opts: {
       .from("products")
       .select("tutor_id, product_categories!inner(categories!inner(slug))")
       .eq("status", "active")
+      .eq("visibility", "public") // L4 · §6
       .eq("product_categories.categories.slug", opts.categorySlug);
     tutorIds = [...new Set((data ?? []).map((r) => r.tutor_id))];
     if (tutorIds.length === 0) return { tutors: [], hasMore: false, total: 0 };
@@ -561,6 +605,7 @@ export async function listApprovedTutors(opts: {
       .from("products")
       .select("tutor_id")
       .eq("status", "active")
+      .eq("visibility", "public") // L4 · §6
       .eq("language", opts.language);
     const speak = [...new Set((data ?? []).map((r) => r.tutor_id))];
     tutorIds = tutorIds ? tutorIds.filter((id) => speak.includes(id)) : speak;
@@ -570,6 +615,9 @@ export async function listApprovedTutors(opts: {
   // La vista trae el precio de entrada ya resuelto por Postgres (DD-04), así
   // que el filtro de precio es un `gte`/`lte` más: nada que reducir en memoria,
   // y el `count` sigue siendo el del conjunto filtrado.
+  // L4 · la vista ya deja fuera a los tutores de academia (`academy_id is
+  // null`, `20261209190000`): es la FUENTE del criterio del directorio, y
+  // `listFeaturedTutors` y `searchTutors` lo copian sobre `tutor_profiles`.
   let base = supabase
     .from("tutors_public")
     .select("profile_id, display_name, avatar_path, headline, bio, rating_avg, rating_count, badges", {
@@ -616,6 +664,10 @@ export async function listFeaturedTutors(limit = 4): Promise<FeaturedTutor[]> {
       "profile_id, display_name, avatar_path, headline, bio, rating_avg, rating_count, badges",
     )
     .eq("approval_status", "approved")
+    // L4 · el directorio va sin tutores de academia. Mismo criterio que la
+    // vista `tutors_public` (`20261209190000`), que es su fuente: si cambia
+    // allí, cambia aquí y en `searchTutors`.
+    .is("academy_id", null)
     .order("rating_avg", { ascending: false, nullsFirst: false })
     .limit(limit);
 
@@ -633,7 +685,7 @@ export async function listFeaturedTutors(limit = 4): Promise<FeaturedTutor[]> {
  *    ya no repiten el nivel del tutor.
  */
 const TUTOR_PRODUCT_SELECT =
-  "id, title, outcome, pricing_model, price_amount, currency, session_duration_min, package_num_sessions, image_path, auto_accept_bookings, level, language, product_categories(categories(slug, name, icon))";
+  `id, title, outcome, pricing_model, price_amount, currency, session_duration_min, package_num_sessions, image_path, auto_accept_bookings, level, language, product_categories(categories(slug, name, icon)), ${ACADEMIA_EMBED}` as const;
 
 /**
  * US-304 (P07) — perfil público del tutor + sus clases activas.
@@ -700,33 +752,189 @@ export function productPath(p: { id: string; slug?: string | null }): string {
   return `/mentorias/${p.slug ?? p.id}`;
 }
 
+/** L4 · RA-07 · motivos que devuelve `acceso_a_la_oferta` (ver su comentario). */
+export type MotivoAcceso =
+  | "solo_alumnos"
+  | "academia_no_disponible"
+  | "no_disponible"
+  | "la_asigna_la_academia"
+  | "sin_acuerdo"
+  | "grupal_no_disponible";
+
+export type AccesoALaOferta = {
+  /** `null` cuando quien mira NO puede ver la oferta (aviso RA-07). */
+  ofertaId: string | null;
+  puedeVer: boolean;
+  /** `null` = «no lo sé» (grupal independiente: su flujo decide). */
+  puedeReservar: boolean | null;
+  motivo: MotivoAcceso | null;
+  academia: { id: string; name: string; slug: string } | null;
+};
+
+/**
+ * L4 · RA-07 · para cuando la ficha `/mentorias/[id]` cae a `null` por RLS
+ * (privada de academia que quien mira no puede ver). Acepta el SLUG o el uuid,
+ * igual que la ruta: `productIdFrom` no resuelve el slug de una privada.
+ *
+ * `null` = 404: la función no contesta nada para lo que no existe, está pausada
+ * o es de una academia suspendida, sin confirmar que exista. Con
+ * `{ puedeVer: false, motivo: 'solo_alumnos' }` la página pinta «Esta clase es
+ * solo para alumnos de {academia.name}» con enlace a `/academias/<slug>`.
+ * Solo pinta: la barrera sigue siendo `create_booking_line`.
+ */
+export const accesoALaOferta = cache(async (ref: string): Promise<AccesoALaOferta | null> => {
+  if (!ref) return null;
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("acceso_a_la_oferta", { p_ref: ref });
+  if (error) {
+    // Se cae a 404, pero queda escrito: un fallo aquí no es «no existe».
+    console.error("[accesoALaOferta]", error.code, error.message);
+    return null;
+  }
+  const r = data?.[0];
+  if (!r) return null;
+  return {
+    ofertaId: r.oferta_id ?? null,
+    puedeVer: r.puede_ver === true,
+    puedeReservar: r.puede_reservar ?? null,
+    motivo: (r.motivo as MotivoAcceso | null) ?? null,
+    academia:
+      r.academia_id && r.academia_nombre && r.academia_slug
+        ? { id: r.academia_id, name: r.academia_nombre, slug: r.academia_slug }
+        : null,
+  };
+});
+
+export type TutorDetail = {
+  tutor: TutorCardData;
+  products: ProductCardData[];
+  /** L4 · la academia del tutor (activa); `null` si es independiente. */
+  academia: AcademiaMarca | null;
+  /**
+   * L4 · D-8 · tutor de academia cuya academia NO es visible (suspendida o en
+   * borrador): la página hace `notFound()`. En ese caso `products` llega vacío.
+   */
+  academiaNoVisible: boolean;
+  /**
+   * L4 · RA-22 / RA-24 · ids de las ofertas (públicas, de academia) que se ven
+   * en la ficha pero NO se reservan desde su panel: `assignment_mode =
+   * 'assigned'` (la asigna la academia) o, si son de pago, una academia sin
+   * acuerdo de comisión. Mismas reglas que `create_booking_line`, que sigue
+   * siendo la barrera; `acceso_a_la_oferta` sigue de red en `/mentorias`.
+   * Vacío en un tutor independiente.
+   */
+  noReservables: string[];
+};
+
+/**
+ * L4 · RA-22 · ¿la academia tiene acuerdo de comisión? `commission_pct` NO
+ * tiene grant de columna a anon ni a authenticated (`20261009170100:89`), así
+ * que embeberla tumba la consulta entera con 42501. Se pregunta UNA vez por
+ * ficha a `acceso_a_la_oferta` con una oferta de pago representativa: pública,
+ * activa, 1:1, no asignada y de academia activa (todo eso ya lo garantizan la
+ * consulta y la RLS), así que el único motivo que le queda es `sin_acuerdo`.
+ * Cierra: un fallo de la RPC (`null`) o cualquier otro motivo = sin acuerdo.
+ */
+async function academiaConAcuerdo(ofertaDePago: string): Promise<boolean> {
+  const acceso = await accesoALaOferta(ofertaDePago);
+  return acceso?.puedeReservar === true;
+}
+
+/**
+ * L4 · las ofertas de academia que se ven pero NO entran en un panel de
+ * reserva (ver `TutorDetail.noReservables`). La comparten la ficha del tutor y
+ * la de la academia. Representante del acuerdo: una de pago PÚBLICA si la hay
+ * (a quien no está en la lista, una privada le respondería `solo_alumnos` y se
+ * leería como «sin acuerdo»); si no, cualquiera, que entonces solo la ve la lista.
+ */
+async function calcularNoReservables(
+  filas: {
+    id: string;
+    academy_id: string | null;
+    assignment_mode: string | null;
+    pricing_model: string;
+    price_amount: number;
+    visibility?: string;
+  }[],
+): Promise<string[]> {
+  // Las grupales de academia no pasan por aquí: no van al panel (su propio
+  // selector) y `create_booking_line` las rechaza hasta la Fase I (RG-21).
+  const deAcademia = filas.filter((r) => r.academy_id != null && r.pricing_model !== "group");
+  const asignadas = deAcademia.filter((r) => r.assignment_mode === "assigned");
+  const dePago = deAcademia.filter((r) => r.assignment_mode !== "assigned" && r.price_amount > 0);
+  const representante = new Map<string, string>();
+  for (const r of [...dePago].sort(
+    (x, y) => Number(x.visibility === "private") - Number(y.visibility === "private"),
+  )) {
+    if (r.academy_id && !representante.has(r.academy_id)) representante.set(r.academy_id, r.id);
+  }
+  // Una pregunta por ACADEMIA, no por oferta.
+  const acuerdos = await Promise.all(
+    [...representante].map(
+      async ([academia, oferta]) => [academia, await academiaConAcuerdo(oferta)] as const,
+    ),
+  );
+  const sinAcuerdo = new Set(acuerdos.filter(([, ok]) => !ok).map(([academia]) => academia));
+  return [
+    ...asignadas,
+    ...dePago.filter((r) => r.academy_id != null && sinAcuerdo.has(r.academy_id)),
+  ].map((r) => r.id);
+}
+
 export const getTutorDetail = cache(async (
   id: string,
-): Promise<{ tutor: TutorCardData; products: ProductCardData[] } | null> => {
+): Promise<TutorDetail | null> => {
   const supabase = await createClient();
 
   const { data: t } = await supabase
     .from("tutor_profiles")
     .select(
-      "profile_id, slug, display_name, avatar_path, headline, bio, rating_avg, rating_count, badges, teaching_level, approved_at",
+      // L4 · FK NOMBRADA (regla 10). La RLS de `academies` solo deja ver las
+      // activas (el admin de EY, también los borradores: por eso `status`).
+      "profile_id, slug, display_name, avatar_path, headline, bio, rating_avg, rating_count, badges, teaching_level, approved_at, academy_id, academia:academies!tutor_profiles_academy_id_fkey(name, slug, status)",
     )
     .eq("profile_id", id)
     .eq("approval_status", "approved")
     .maybeSingle();
   if (!t) return null;
 
-  const { data: prods } = await supabase
-    .from("products")
-    .select(TUTOR_PRODUCT_SELECT)
-    .eq("tutor_id", id)
-    .eq("status", "active")
-    // RG-01 (24-oct) · las clases grupales nacidas no se listan: su plantilla sí.
-    .is("group_template_id", null)
-    .order("created_at", { ascending: false });
+  // D-8 · `academy_id` sin academia legible y activa = suspendida o borrador.
+  const academiaNoVisible =
+    t.academy_id != null && (!t.academia || t.academia.status !== "active");
 
-  const products = await conGrupales((prods ?? []).map(mapProductCard));
+  let products: ProductCardData[] = [];
+  let noReservables: string[] = [];
+  if (!academiaNoVisible) {
+    const { data: prods, error: prodsError } = await supabase
+      .from("products")
+      // L4 · `academy_id` y `assignment_mode` deciden qué ofertas de academia
+      // entran en el panel de reserva (ver `noReservables`).
+      .select(`academy_id, assignment_mode, ${TUTOR_PRODUCT_SELECT}`)
+      .eq("tutor_id", id)
+      .eq("status", "active")
+      // L4 · §6: la ficha del tutor es pública; las privadas de su academia
+      // solo salen en la página de la academia y en «Mis academias».
+      .eq("visibility", "public")
+      // RG-01 (24-oct) · las clases grupales nacidas no se listan: su plantilla sí.
+      .is("group_template_id", null)
+      .order("created_at", { ascending: false });
+    // Regla 10 · un fallo no es «este tutor no tiene mentorías».
+    if (prodsError) throw new Error(`getTutorDetail:products ${prodsError.code}`);
+    const filas = prods ?? [];
+    // En paralelo con las grupales: no añade profundidad a la cascada.
+    [noReservables, products] = await Promise.all([
+      calcularNoReservables(filas),
+      conGrupales(filas.map(mapProductCard)),
+    ]);
+  }
 
   return {
+    noReservables,
+    academia:
+      !academiaNoVisible && t.academia
+        ? { name: t.academia.name, slug: t.academia.slug }
+        : null,
+    academiaNoVisible,
     tutor: {
       id: t.profile_id,
       displayName: t.display_name,
@@ -764,6 +972,9 @@ export async function listTutorProducts(
     .select(TUTOR_PRODUCT_SELECT)
     .eq("tutor_id", tutorId)
     .eq("status", "active")
+    // L4 · §6: «Otras mentorías de {tutor}» es superficie pública aunque la
+    // ficha que la contiene sea una privada que el alumno de la lista sí ve.
+    .eq("visibility", "public")
     .or(soloInscribibles());
   // Se excluye en la consulta y no al mapear: filtrándola después, la propia
   // mentoría se comería uno de los huecos del `limit` y la sección enseñaría
@@ -900,10 +1111,14 @@ export const getProductDetail = cache(async (
   const { data: p } = await supabase
     .from("products")
     .select(
-      "id, slug, title, description, outcome, pricing_model, price_amount, currency, session_duration_min, package_num_sessions, image_path, auto_accept_bookings, faqs, requirements, level, language, tutor_id, group_template_id, capacity, min_seats, product_categories(categories(slug, name, icon))",
+      `id, slug, title, description, outcome, pricing_model, price_amount, currency, session_duration_min, package_num_sessions, image_path, auto_accept_bookings, faqs, requirements, level, language, tutor_id, group_template_id, capacity, min_seats, academy_id, visibility, product_categories(categories(slug, name, icon)), ${ACADEMIA_EMBED}`,
     )
     .eq("id", id)
     .eq("status", "active")
+    // L4 · aquí NO se filtra `visibility`: el alumno de la lista tiene que
+    // abrir y reservar la privada (la RLS ya se la esconde a los demás). Lo
+    // que sí se baja es `visibility` y `academy_id`, para que cada pantalla
+    // decida: el regalo y /api/compartir dan 404 con `academyId`.
     .maybeSingle();
   if (!p) return null;
 
@@ -936,6 +1151,9 @@ export const getProductDetail = cache(async (
     id: p.id,
     slug: p.slug,
     groupTemplateId: p.group_template_id,
+    academyId: p.academy_id,
+    visibility: comoVisibilidad(p.visibility),
+    academia: p.academia ? { name: p.academia.name, slug: p.academia.slug } : null,
     capacity: p.capacity,
     minSeats: p.min_seats,
     title: p.title,
@@ -1017,6 +1235,11 @@ export async function listActiveProducts(opts: {
   level?: TeachingLevel;
   language?: string;
   sort?: ProductSort;
+  /**
+   * L4 · RA-13 · fuera las ofertas de academia (`academy_id` no nulo): no se
+   * regalan ni se pagan con créditos. Lo pide el catálogo de `/regalar`.
+   */
+  sinAcademias?: boolean;
   page: number;
 }): Promise<{
   products: ProductCardData[];
@@ -1033,9 +1256,11 @@ export async function listActiveProducts(opts: {
     if (!slug) continue;
     const { data } = await supabase
       .from("product_categories")
-      .select("product_id, categories!inner(slug), products!inner(status)")
+      .select("product_id, categories!inner(slug), products!inner(status, visibility)")
       .eq("categories.slug", slug)
-      .eq("products.status", "active");
+      .eq("products.status", "active")
+      // L4 · §6: la consulta de abajo ya lo filtra, pero así no viajan ids de privadas.
+      .eq("products.visibility", "public");
     const found = [...new Set((data ?? []).map((r) => r.product_id))];
     // Con las dos, intersección: el producto tiene que estar en ambas.
     ids = ids ? ids.filter((id) => found.includes(id)) : found;
@@ -1045,11 +1270,15 @@ export async function listActiveProducts(opts: {
   let base = supabase
     .from("products")
     .select(
-      "id, tutor_id, title, outcome, pricing_model, price_amount, currency, session_duration_min, package_num_sessions, image_path, auto_accept_bookings, level, language, product_categories(categories(slug, name, icon))",
+      `id, tutor_id, title, outcome, pricing_model, price_amount, currency, session_duration_min, package_num_sessions, image_path, auto_accept_bookings, level, language, product_categories(categories(slug, name, icon)), ${ACADEMIA_EMBED}`,
       { count: "exact" },
     )
     .eq("status", "active")
+    // L4 · §6: la RLS deja a la lista de una academia ver sus privadas; el
+    // catálogo general solo enseña las públicas, mire quien mire.
+    .eq("visibility", "public")
     .or(soloInscribibles());
+  if (opts.sinAcademias) base = base.is("academy_id", null);
   if (ids) base = base.in("id", ids);
   if (opts.model) base = base.eq("pricing_model", opts.model);
   if (opts.minPriceMinor) base = base.gte("price_amount", opts.minPriceMinor);
@@ -1174,6 +1403,7 @@ export async function searchTutors(
       .from("products")
       .select("tutor_id, product_categories!inner(categories!inner(slug))")
       .eq("status", "active")
+      .eq("visibility", "public") // L4 · §6
       .eq("product_categories.categories.slug", categorySlug);
     tutorIds = [...new Set((data ?? []).map((r) => r.tutor_id))];
     if (tutorIds.length === 0) return [];
@@ -1184,7 +1414,10 @@ export async function searchTutors(
     .select(
       "profile_id, display_name, avatar_path, headline, bio, rating_avg, rating_count, badges",
     )
-    .eq("approval_status", "approved");
+    .eq("approval_status", "approved")
+    // L4 · sin tutores de academia: mismo criterio que la vista
+    // `tutors_public` (`20261209190000`), que es la fuente.
+    .is("academy_id", null);
   // EY-239 · basta con que case una palabra clave, no la frase entera.
   const clave = palabrasClave(q);
   query = clave.length
@@ -1243,7 +1476,7 @@ export async function suggestSearch(q: string): Promise<SearchSuggestions> {
 }
 
 const PRODUCT_CARD_SELECT =
-  "id, tutor_id, title, outcome, pricing_model, price_amount, currency, session_duration_min, package_num_sessions, image_path, auto_accept_bookings, product_categories(categories(slug, name, icon))";
+  `id, tutor_id, title, outcome, pricing_model, price_amount, currency, session_duration_min, package_num_sessions, image_path, auto_accept_bookings, product_categories(categories(slug, name, icon)), ${ACADEMIA_EMBED}` as const;
 
 /**
  * RV-17 · cuánto pesa que el término esté en el TÍTULO.
@@ -1289,6 +1522,8 @@ function tituloScore(title: string, termino: string, palabras: string[]): number
 export async function searchProducts(
   q: string,
   categorySlug?: string,
+  /** L4 · RA-13 · `sinAcademias`: el buscador de `/regalar` (ver `listActiveProducts`). */
+  { sinAcademias = false }: { sinAcademias?: boolean } = {},
 ): Promise<ProductCardData[]> {
   const raw = q.trim();
   if (!raw) return [];
@@ -1308,9 +1543,10 @@ export async function searchProducts(
   if (categorySlug) {
     const { data } = await supabase
       .from("product_categories")
-      .select("product_id, categories!inner(slug), products!inner(status)")
+      .select("product_id, categories!inner(slug), products!inner(status, visibility)")
       .eq("categories.slug", categorySlug)
-      .eq("products.status", "active");
+      .eq("products.status", "active")
+      .eq("products.visibility", "public"); // L4 · §6
     allowed = new Set((data ?? []).map((r) => r.product_id));
     if (allowed.size === 0) return [];
   }
@@ -1328,14 +1564,23 @@ export async function searchProducts(
     .map((r) => r.id)
     .filter((id) => !allowed || allowed.has(id));
 
-  const branches = [];
-  for (const term of terms) {
-    let b = supabase
+  // L4 · la base de TODAS las ramas, para que ninguna se olvide de un filtro:
+  // activa, PÚBLICA (§6: la RLS deja a la lista ver sus privadas) y sin clases
+  // grupales nacidas (RG-01, 24-oct: se busca la plantilla). Antes la rama
+  // difusa no filtraba ni `status`: un tutor veía ahí sus borradores.
+  const catalogo = () => {
+    const b = supabase
       .from("products")
       .select(PRODUCT_CARD_SELECT)
       .eq("status", "active")
-      // RG-01 (24-oct) · las clases grupales nacidas no se buscan: su plantilla sí.
-      .is("group_template_id", null)
+      .eq("visibility", "public")
+      .is("group_template_id", null);
+    return sinAcademias ? b.is("academy_id", null) : b;
+  };
+
+  const branches = [];
+  for (const term of terms) {
+    let b = catalogo()
       .textSearch("search_vector", term, {
         type: "websearch",
         config: "spanish",
@@ -1346,12 +1591,7 @@ export async function searchProducts(
   // Rama sin acentos. Va después a propósito: primero manda la relevancia del
   // tsvector y esto solo añade lo que aquélla no alcanzó.
   if (likeTerm) {
-    let b = supabase
-      .from("products")
-      .select(PRODUCT_CARD_SELECT)
-      .eq("status", "active")
-      .is("group_template_id", null)
-      .ilike("search_text", `%${likeTerm}%`);
+    let b = catalogo().ilike("search_text", `%${likeTerm}%`);
     if (allowedIds) b = b.in("id", allowedIds);
     branches.push(b.limit(PAGE_SIZE));
   }
@@ -1359,23 +1599,12 @@ export async function searchProducts(
   // conversacional». Va detrás de las de frase: solo añade lo que no alcanzaron.
   const clave = palabrasClave(raw);
   if (clave.length) {
-    let b = supabase
-      .from("products")
-      .select(PRODUCT_CARD_SELECT)
-      .eq("status", "active")
-      .is("group_template_id", null)
-      .or(orIlike("search_text", clave));
+    let b = catalogo().or(orIlike("search_text", clave));
     if (allowedIds) b = b.in("id", allowedIds);
     branches.push(b.limit(PAGE_SIZE));
   }
   if (fuzzyIds.length) {
-    branches.push(
-      supabase
-        .from("products")
-        .select(PRODUCT_CARD_SELECT)
-        .in("id", fuzzyIds)
-        .is("group_template_id", null),
-    );
+    branches.push(catalogo().in("id", fuzzyIds));
   }
 
   const results = await Promise.all(branches);
@@ -1468,17 +1697,27 @@ export async function listCategoriesWithCounts(): Promise<
     listActiveCategories(),
     supabase
       .from("product_categories")
-      .select("categories!inner(slug), products!inner(status, tutor_id)")
-      .eq("products.status", "active"),
+      .select("categories!inner(slug), products!inner(status, tutor_id, visibility, group_template_id, academy_id)")
+      .eq("products.status", "active")
+      // L4 · §6: ni privadas de academia ni clases grupales nacidas (RG-01);
+      // esto último ya contaba de más antes de este lote.
+      .eq("products.visibility", "public")
+      .is("products.group_template_id", null),
   ]);
 
   const counts = new Map<string, number>();
   const tutors = new Map<string, Set<string>>();
   for (const row of data ?? []) {
     const slug = (row.categories as unknown as { slug: string }).slug;
-    const tutorId = (row.products as unknown as { tutor_id: string }).tutor_id;
+    const p = row.products as unknown as { tutor_id: string; academy_id: string | null };
     counts.set(slug, (counts.get(slug) ?? 0) + 1);
-    tutors.set(slug, (tutors.get(slug) ?? new Set()).add(tutorId));
+    // L4 · RA-13 · el recuento de TUTORES sigue el criterio del directorio
+    // (`tutors_public`, `listFeaturedTutors`, `searchTutors`: `academy_id is
+    // null`). Contar al tutor de una academia aquí prometía «N tutores» que
+    // `/tutores?categoria=…` luego no enseña. Las mentorías sí cuentan todas.
+    if (p.academy_id == null) {
+      tutors.set(slug, (tutors.get(slug) ?? new Set()).add(p.tutor_id));
+    }
   }
   return categories.map((c) => ({
     ...c,
@@ -1577,6 +1816,17 @@ export type AcademyCardData = {
 export type AcademyDetail = AcademyCardData & {
   description: string | null;
   website: string | null;
+  /**
+   * L4 · RA-06 · `academies.policies_url` (la vista no la trae). La página la
+   * pasa por `tienePoliticas`/`hrefPoliticas`; `null` = sin enlace.
+   */
+  policiesUrl: string | null;
+  /**
+   * L4 · RA-20 · `academies.status`. `getAcademyDetail` ya devuelve `null` si
+   * no es `active`, así que aquí siempre llega `"active"`: va para que la
+   * página no tenga que volver a leer `academies` para comprobarlo.
+   */
+  status: string;
 };
 
 /**
@@ -1607,7 +1857,7 @@ function mapAcademy(r: {
   product_count: number | null;
   price_from: number | null;
   price_currency: string | null;
-}): AcademyDetail {
+}): Omit<AcademyDetail, "policiesUrl" | "status"> {
   return {
     id: r.id,
     slug: r.slug,
@@ -1671,21 +1921,57 @@ export const getAcademyDetail = cache(async (
   | {
       academy: AcademyDetail;
       tutors: FeaturedTutor[];
-      products: ProductCardData[];
+      /**
+       * L4 · las ofertas DE LA ACADEMIA (`products.academy_id`), con su
+       * `visibility` para que la página separe las privadas («Solo alumnos»).
+       * Las públicas, para todos; las privadas, solo las que la RLS deja ver
+       * (la lista activa y el owner, `products_select_academia`).
+       */
+      products: (ProductCardData & { visibility: Visibilidad })[];
+      /** Ids que se ven pero no van al panel de reserva (`calcularNoReservables`). */
+      noReservables: string[];
       reviews: TutorReview[];
     }
   | null
 > => {
   const supabase = await createClient();
 
-  const { data: a } = await supabase
-    .from("academies_public")
-    .select(ACADEMY_SELECT)
-    .eq("slug", slug)
-    .maybeSingle();
+  // L4 · RA-20 · 404 si la academia no es visible. `academies_public` no
+  // expone `status` ni `policies_url`, y el admin de EY (y el owner, la suya
+  // suspendida) también los ve por RLS, así que el estado y el enlace de
+  // políticas se leen en `academies` (grant de columna a anon), en paralelo:
+  // no añade profundidad. Es la ÚNICA lectura de `academies` de la ficha: la
+  // página no repite la consulta.
+  const [{ data: a, error: aError }, { data: estado, error: estadoError }] = await Promise.all([
+    supabase
+      .from("academies_public")
+      .select(ACADEMY_SELECT)
+      .eq("slug", slug)
+      .maybeSingle(),
+    supabase
+      .from("academies")
+      .select("id, status, policies_url")
+      .eq("slug", slug)
+      .maybeSingle(),
+  ]);
+  if (aError) {
+    console.error("[getAcademyDetail:academy]", aError.code, aError.message);
+    throw new Error(`getAcademyDetail:academy ${aError.code}`);
+  }
+  // Un fallo aquí NO es «no existe»: pintarlo como 404 sería la mentira
+  // creíble de la regla 10 en una ficha. Se lanza y lo recoge `error.tsx`.
+  if (estadoError) {
+    console.error("[getAcademyDetail:status]", estadoError.code, estadoError.message);
+    throw new Error(`getAcademyDetail:status ${estadoError.code}`);
+  }
   if (!a?.id || !a.slug || !a.name) return null;
+  if (!estado || estado.status !== "active" || estado.id !== a.id) return null;
 
-  const academy = mapAcademy(a as Parameters<typeof mapAcademy>[0]);
+  const academy: AcademyDetail = {
+    ...mapAcademy(a as Parameters<typeof mapAcademy>[0]),
+    policiesUrl: estado.policies_url,
+    status: estado.status,
+  };
 
   const { data: tutorRows, error: tutorError } = await supabase
     .from("tutor_profiles")
@@ -1704,16 +1990,23 @@ export const getAcademyDetail = cache(async (
   // Sin tutores no hay mentorías ni reseñas que buscar, y un `.in()` con lista
   // vacía es una consulta que siempre vuelve vacía: se ahorran dos viajes.
   if (ids.length === 0) {
-    return { academy, tutors: [], products: [], reviews: [] };
+    return { academy, tutors: [], products: [], noReservables: [], reviews: [] };
   }
 
   const [tutors, prods, revs] = await Promise.all([
     withProductFacts(tutorRows ?? []),
     supabase
       .from("products")
-      .select(`tutor_id, ${TUTOR_PRODUCT_SELECT}`)
+      .select(`tutor_id, visibility, academy_id, assignment_mode, ${TUTOR_PRODUCT_SELECT}`)
+      // L4 · por la academia y no solo por el tutor: un tutor que llegó a la
+      // academia con ofertas independientes no las convierte en de la
+      // academia. El `.in` de tutores aprobados se queda: el owner ve por RLS
+      // también las de un tutor sin aprobar, que no son oferta.
+      .eq("academy_id", academy.id)
       .in("tutor_id", ids)
       .eq("status", "active")
+      // Sin filtro de `visibility` A PROPÓSITO: las privadas solo llegan a
+      // quien la RLS se las deja ver, y la página las separa.
       .is("group_template_id", null)
       .order("price_amount", { ascending: true }),
     supabase
@@ -1724,8 +2017,11 @@ export const getAcademyDetail = cache(async (
       .limit(50),
   ]);
 
+  // Regla 10 · las ofertas son el contenido de la ficha: un fallo va a
+  // `error.tsx`, no se pinta como «sin mentorías». Las reseñas sí degradan.
   if (prods.error) {
     console.error("[getAcademyDetail:products]", prods.error.code, prods.error.message);
+    throw new Error(`getAcademyDetail:products ${prods.error.code}`);
   }
   if (revs.error) {
     console.error("[getAcademyDetail:reviews]", revs.error.code, revs.error.message);
@@ -1733,17 +2029,28 @@ export const getAcademyDetail = cache(async (
 
   // Cada tarjeta lleva su tutor: en una academia la mentoría y quien la imparte
   // son datos distintos, y sin el nombre el alumno no sabe con quién reserva.
-  const products = await withTutors(
-    (prods.data ?? []).map((r) => ({
-      ...mapProductCard(r),
-      tutorId: r.tutor_id,
-    })),
+  const visibilidad = new Map(
+    (prods.data ?? []).map((r) => [r.id, comoVisibilidad(r.visibility)] as const),
   );
+  const [conTutor, noReservables] = await Promise.all([
+    withTutors(
+      (prods.data ?? []).map((r) => ({
+        ...mapProductCard(r),
+        tutorId: r.tutor_id,
+      })),
+    ),
+    calcularNoReservables(prods.data ?? []),
+  ]);
+  const products = conTutor.map((p) => ({
+    ...p,
+    visibility: visibilidad.get(p.id) ?? ("private" as const),
+  }));
 
   return {
     academy,
     tutors,
     products,
+    noReservables,
     reviews: (revs.data ?? []).map(mapReview),
   };
 });

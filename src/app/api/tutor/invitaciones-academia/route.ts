@@ -29,8 +29,8 @@ const DESTINO: Record<string, string> = {
   admin: "/academia",
   // RA-04 · el tutor de academia solo tiene que verificar su identidad.
   tutor: "/tutor/verification",
-  // TODO(L4) · a `/mis-academias` cuando exista; hoy sería un 404.
-  student: "/app",
+  // L4 · sus academias y las ofertas privadas que le abre la lista.
+  student: "/mis-academias",
 };
 
 export async function POST(req: Request) {

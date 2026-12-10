@@ -83,6 +83,7 @@ export function SignupForm({
   next,
   referralCode,
   intentInicial = "alumno",
+  emailInicial = null,
   enModal = false,
   onDone,
 }: {
@@ -90,6 +91,12 @@ export function SignupForm({
   /** `null` en el modal: se resuelve de la cookie al enviar (ver `refDeCookie`). */
   referralCode: string | null;
   intentInicial?: SignupIntent;
+  /**
+   * L4 · el correo de una invitación de academia, resuelto en SERVIDOR desde la
+   * cookie `ey-invitacion` (`/signup`). Editable: la plaza aterriza por correo
+   * CONFIRMADO, así que cambiarlo solo hace que no aterrice.
+   */
+  emailInicial?: string | null;
   /**
    * Cambia lo que depende de estar dentro de un diálogo:
    * · los legales abren en pestaña nueva (si navegas, pierdes el formulario);
@@ -290,6 +297,7 @@ export function SignupForm({
             name="email"
             type="email"
             autoComplete="email"
+            defaultValue={emailInicial ?? undefined}
             required
             aria-invalid={Boolean(errores.email)}
             aria-describedby={describedBy(

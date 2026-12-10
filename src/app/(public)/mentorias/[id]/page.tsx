@@ -4,6 +4,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import {
   BarChart3Icon,
+  BuildingIcon,
   CalendarIcon,
   CheckIcon,
   ChevronDownIcon,
@@ -26,6 +27,11 @@ import { tutorResponseTime } from "@/components/chat/conversations";
 import { responseTimeLabel } from "@/components/chat/types";
 import { Container } from "@/components/layout/container";
 import { BookingPanel } from "@/components/catalog/booking-panel";
+import {
+  AvisoNoReservable,
+  AvisoSoloAlumnos,
+  motivoNoReservable,
+} from "@/components/catalog/aviso-academia";
 import { GrupalReservaPanel } from "@/components/catalog/grupal-reserva-panel";
 import { hrefRegalar, hrefReservar } from "@/components/catalog/regalo-links";
 import { CancellationPolicy } from "@/components/catalog/cancellation-policy";
@@ -40,6 +46,7 @@ import {
   TutorReviews,
 } from "@/components/catalog/tutor-reviews";
 import {
+  accesoALaOferta,
   getProductDetail,
   productIdFrom,
   productPath,
@@ -94,7 +101,17 @@ export async function generateMetadata({
   const product = base?.groupTemplateId
     ? ((await getProductDetail(base.groupTemplateId)) ?? base)
     : base;
-  if (!product) return { title: "Mentoría" };
+  if (!product) {
+    // L4 · RA-07 · la privada de academia que no se ve: ni título ni nada de
+    // la oferta (no lo sabemos), y fuera del índice. El resto, 404 de siempre.
+    const acceso = await accesoALaOferta((await params).id);
+    return acceso?.academia && !acceso.puedeVer
+      ? {
+          title: `Solo para alumnos de ${acceso.academia.name} · Enséñame Ya`,
+          robots: { index: false, follow: true },
+        }
+      : { title: "Mentoría" };
+  }
   // P35 · decide el modelo, no que queden fechas.
   const esGrupal = product.pricingModel === "group";
 
@@ -107,18 +124,24 @@ export async function generateMetadata({
       ? `Clase grupal en vivo con ${product.tutor.displayName ?? "tu tutor"} en Enséñame Ya.`
       : `Mentoría 1:1 en vivo con ${product.tutor.displayName ?? "tu tutor"} en Enséñame Ya.`);
   const url = productPath(product);
+  // L4 · §6 · una PRIVADA solo llega aquí para el alumno de la lista o el
+  // owner (RLS). No se publica como si fuera pública: sin canónica y fuera del
+  // índice. Hoy un crawler (anon) no la ve, pero esto no puede depender de eso.
+  const privada = product.visibility === "private";
 
   return {
     title: `${product.title} · Enséñame Ya`,
     description,
     // Relativas: las resuelve el `metadataBase` del layout raíz (§5.6).
-    alternates: { canonical: url },
+    ...(privada ? {} : { alternates: { canonical: url } }),
     // RG-01 (24-oct) · la plantilla grupal siempre admite reservas (la hora la
     // elige el alumno). Una clase NACIDA no se indexa: es una fecha concreta,
     // y su canónica ya es la de la plantilla.
-    ...(base?.groupTemplateId
-      ? { robots: { index: false, follow: true } }
-      : {}),
+    ...(privada
+      ? { robots: { index: false, follow: false } }
+      : base?.groupTemplateId
+        ? { robots: { index: false, follow: true } }
+        : {}),
     openGraph: {
       type: "website",
       title: `${product.title} · Enséñame Ya`,
@@ -148,7 +171,7 @@ export default async function ProductPage({
   const [{ id: param }, sp] = await Promise.all([params, searchParams]);
   // `[id]` es el slug o el uuid (ver `productIdFrom`).
   const id = await productIdFrom(param);
-  if (!id) notFound();
+  if (!id) return avisoO404(param);
 
   /**
    * §5.8 · UNA sola tanda para todo lo que depende solo del id. Hasta hoy eran
@@ -170,7 +193,9 @@ export default async function ProductPage({
       getFormatoHora(),
       getSessionContext(),
     ]);
-  if (!base) notFound();
+  // Un uuid no pasa por `productIdFrom`, así que la privada que no se ve
+  // también puede caer aquí: misma salida.
+  if (!base) return avisoO404(param, !!user);
 
   /**
    * RG-01 (24-oct) · una clase grupal NACIDA (la que abrió un alumno al elegir
@@ -202,16 +227,23 @@ export default async function ProductPage({
    * propias la promesa ya resuelta no viaja a la base.
    */
   const hayResenasPropias = resenas.reviews.length > 0;
-  const [otrasMentorias, respuestaMin, resenasTutor] = await Promise.all([
-    listTutorProducts(product.tutor.id, product.id, 2),
-    tutorResponseTime(product.tutor.id),
-    hayResenasPropias
-      ? Promise.resolve<Awaited<ReturnType<typeof listTutorReviews>>>([])
-      : listTutorReviews(product.tutor.id),
-    // RG-01 (24-oct) · aquí se buscaban la inscripción de quien mira y una 1:1
-    // del tutor para el panel de fechas fijas de la grupal. Ese panel ya no
-    // existe: la grupal se reserva en el selector, que mira lo suyo.
-  ]);
+  const [otrasMentorias, respuestaMin, resenasTutor, acceso] =
+    await Promise.all([
+      listTutorProducts(product.tutor.id, product.id, 2),
+      tutorResponseTime(product.tutor.id),
+      hayResenasPropias
+        ? Promise.resolve<Awaited<ReturnType<typeof listTutorReviews>>>([])
+        : listTutorReviews(product.tutor.id),
+      // L4 · solo en las de academia: si quien la VE puede además reservarla
+      // (RA-07 / RA-20 / RA-22 / RA-24 / RG-21). Va en esta tanda y no en una
+      // nueva, así que no añade profundidad. En las independientes no se pide:
+      // allí manda la lógica de siempre (y en una grupal la función contesta
+      // NULL, «no lo sé», precisamente para eso).
+      product.academyId ? accesoALaOferta(product.id) : Promise.resolve(null),
+      // RG-01 (24-oct) · aquí se buscaban la inscripción de quien mira y una 1:1
+      // del tutor para el panel de fechas fijas de la grupal. Ese panel ya no
+      // existe: la grupal se reserva en el selector, que mira lo suyo.
+    ]);
 
   const esGrupal = product.pricingModel === "group";
   const tutorName =
@@ -225,6 +257,19 @@ export default async function ProductPage({
   // Escribirse a uno mismo no es una conversación (la RPC lo rechaza igual;
   // esto es para no enseñar un botón que solo puede fallar).
   const esMiMentoria = user?.id === product.tutor.id;
+  /**
+   * L4 · la academia de la oferta (marca) y si se puede reservar. `null` en
+   * `puedeReservar` = la lógica de siempre. Con la academia suspendida la
+   * marca llega `null` (RLS de `academies`) pero `academyId` no.
+   */
+  const academia = product.academia;
+  const noReservable =
+    product.academyId && acceso?.puedeReservar === false
+      ? motivoNoReservable(
+          acceso.motivo,
+          acceso.academia?.name ?? academia?.name ?? "La academia",
+        )
+      : null;
 
   const bloques = product.description
     ? bloquesDeTexto(product.description)
@@ -415,10 +460,13 @@ export default async function ProductPage({
         <UrlCanonica path={productPath(product)} />
       )}
 
-      <script
-        type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
-      />
+      {/* L4 · §6 · una privada no se anuncia como `Course` público. */}
+      {product.visibility !== "private" && (
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+        />
+      )}
 
       {/*
         G-05 · HERO Y CUERPO SON **UNA SOLA REJILLA**, y esto es estructural.
@@ -571,6 +619,28 @@ export default async function ProductPage({
                       className="mt-0.5 size-8 rounded-full border border-white/70 text-white [&_svg]:size-4 lg:hidden"
                     />
                   </div>
+
+                  {/* L4 · RA-06 · la marca de la academia, bajo el título y con
+                      la piel de la miga (blanco sobre el azul del hero). La
+                      página de la academia es pública: enlace a mano sin
+                      riesgo de la regla de oro 13. */}
+                  {academia ? (
+                    <p className="mt-1.5 flex items-center gap-1.5 text-[13px] text-white/90 max-lg:justify-center lg:text-sm">
+                      <BuildingIcon
+                        className="size-3.5 shrink-0 lg:size-4"
+                        aria-hidden
+                      />
+                      <span>
+                        Una clase de{" "}
+                        <Link
+                          href={`/academias/${academia.slug}`}
+                          className="font-semibold text-white hover:underline"
+                        >
+                          {academia.name}
+                        </Link>
+                      </span>
+                    </p>
+                  ) : null}
 
                   {/*
                     Valoración, compartir, promesa y chips en UN solo flex que
@@ -956,7 +1026,16 @@ export default async function ProductPage({
                   `mb-3.5` es la separación con el panel. */}
               <div aria-hidden className="mb-3.5 aspect-video max-lg:hidden" />
 
-              {product.pricingModel === "group" ? (
+              {noReservable ? (
+                <AvisoNoReservable
+                  texto={noReservable}
+                  academia={
+                    acceso?.motivo === "academia_no_disponible"
+                      ? null
+                      : (academia ?? acceso?.academia ?? null)
+                  }
+                />
+              ) : product.pricingModel === "group" ? (
                 <GrupalReservaPanel
                   product={product}
                   esMia={esMiMentoria}
@@ -1008,7 +1087,10 @@ export default async function ProductPage({
                   ya evita en el botón de preguntar.
                 */
                 regaloHrefFor={
-                  esMiMentoria
+                  // L4 · RA-13 · las de academia no se regalan
+                  // (`comprar_regalo` las rechaza). Por `academyId`, no por la
+                  // marca: con la academia suspendida la marca llega `null`.
+                  esMiMentoria || product.academyId
                     ? undefined
                     : (productId) =>
                         hrefRegalar(productId, { user, onboardingComplete })
@@ -1257,5 +1339,32 @@ export default async function ProductPage({
         </Container>
       </div>
     </>
+  );
+}
+
+/**
+ * L4 · RA-07 · lo que no se ve: si es una PRIVADA viva de una academia activa,
+ * el aviso «Esta clase es solo para alumnos de {academia}»; cualquier otra
+ * cosa, 404 sin confirmar que la oferta exista. `acceso_a_la_oferta` acepta el
+ * slug o el uuid, que es justo lo que llega en `[id]`.
+ *
+ * Sin `redirect()`: se pinta aquí mismo (regla de oro 13).
+ */
+async function avisoO404(ref: string, conSesion?: boolean) {
+  const [acceso, sesion] = await Promise.all([
+    accesoALaOferta(ref),
+    conSesion === undefined ? getSessionContext() : null,
+  ]);
+  if (
+    !acceso?.academia ||
+    acceso.puedeVer ||
+    acceso.motivo !== "solo_alumnos"
+  )
+    notFound();
+  return (
+    <AvisoSoloAlumnos
+      academia={acceso.academia}
+      conSesion={conSesion ?? !!sesion?.user}
+    />
   );
 }

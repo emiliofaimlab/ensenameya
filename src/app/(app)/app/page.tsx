@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 import Link from "next/link";
-import { CompassIcon } from "lucide-react";
+import { Building2Icon, CompassIcon } from "lucide-react";
 
 import {
   getFormatoHora,
@@ -31,6 +31,7 @@ import { suggestedForStudent } from "./sugerencias";
 import { SugerenciasCard } from "./sugerencias-card";
 import { tutoresParaElAlumno } from "./tutores";
 import { TutoresCard } from "./tutores-card";
+import { misAcademias } from "../mis-academias/datos";
 import type { Database } from "@/lib/database.types";
 
 export const metadata = { title: "Mi panel · Enséñame Ya" };
@@ -102,6 +103,7 @@ export default async function AppHome() {
     sugerencias,
     misTutores,
     historial,
+    academiasDelAlumno,
   ] =
     await Promise.all([
     // El nombre sale del PERFIL, no de `user_metadata`: el metadata es un
@@ -164,6 +166,10 @@ export default async function AppHome() {
     // más: es la misma movida a su módulo y ampliada a los tres estados
     // terminales.
     historialDelAlumno(user.id),
+    // L4 · A4 · las academias en las que está en la lista, para el bloque de
+    // «Mis academias». Rama propia del mismo `Promise.all`: ni depende de las
+    // reservas ni debe sumarles su viaje. Memoizada: el menú la reutiliza.
+    misAcademias(),
   ]);
 
   const nombreDelTutor = (id: string | null | undefined) =>
@@ -398,6 +404,49 @@ export default async function AppHome() {
               ocho en vez de tres. */}
         </>
       )}
+
+      {/* L4 · A4 · «Mis academias», compacto: solo si está en la lista de
+          alguna (o si la lectura falló, que se dice). El detalle y sus
+          mentorías solo para alumnos viven en `/mis-academias`. */}
+      {academiasDelAlumno.error ? (
+        <PanelCard>
+          <p className="text-[12.5px] text-[#bf3333]">
+            No pudimos cargar tus academias. Recarga la página.
+          </p>
+        </PanelCard>
+      ) : academiasDelAlumno.academias.length > 0 ? (
+        <PanelCard>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <PanelCardTitle className="inline-flex items-center gap-2 text-xl">
+              <Building2Icon className="size-5 text-brand" />
+              Mis academias
+            </PanelCardTitle>
+            <Button asChild variant="outline" className="h-9 text-[13px]">
+              <Link href="/mis-academias">Ver sus mentorías</Link>
+            </Button>
+          </div>
+          <p className="mt-2 text-[12.5px] text-[#6b6b6b]">
+            {academiasDelAlumno.academias.length === 1
+              ? `Estás en la lista de ${academiasDelAlumno.academias[0]!.name}: ves también sus mentorías solo para alumnos.`
+              : `Estás en la lista de ${academiasDelAlumno.academias.length} academias: ves también sus mentorías solo para alumnos.`}
+          </p>
+          {academiasDelAlumno.academias.length > 1 ? (
+            <ul className="mt-3 flex flex-wrap gap-2">
+              {academiasDelAlumno.academias.map((a) => (
+                <li key={a.id}>
+                  {/* `/academias/<slug>` es pública y sin guarda. */}
+                  <Link
+                    href={`/academias/${a.slug}`}
+                    className="inline-flex h-8 items-center rounded-full border border-[#e0e0e0] px-3 text-[12.5px] font-medium text-[#19191f] hover:border-brand hover:text-brand"
+                  >
+                    {a.name}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </PanelCard>
+      ) : null}
 
       {/* EY-186 · B5.3 · El carrusel de tutores, encima de las sugerencias.
 

@@ -14,6 +14,8 @@ import { PostHogIdentidad } from "@/components/analitica/posthog-identidad";
 import { MiAcademiaProvider } from "@/components/academia/mi-academia";
 import { TutorDeAcademiaProvider } from "@/components/layout/tutor-de-academia";
 import { academiaDelTutorParaMenu } from "@/lib/tutor/mi-academia";
+import { MisAcademiasProvider } from "@/components/layout/app-sidebar";
+import { tengoAcademiasDeAlumno } from "./mis-academias/datos";
 
 export default async function AppLayout({
   children,
@@ -58,13 +60,20 @@ export default async function AppLayout({
   // seguían saliendo «Mis mentorías», «Mis pagos» e «Invita y gana». Solo con
   // rol `tutor`: el resto no paga el viaje (`mi_academia_de_tutor`, memoizada
   // con `cache()`). No lanza: un fallo deja el menú completo y lo registra.
-  const [carrito, formato, zona, academia, academiaDelTutor] =
+  // L4 · «Mis academias» en el menú de alumno: solo con rol `alumno` paga el
+  // viaje (`misAcademias`, memoizada con `cache()`, así que la pantalla y el
+  // bloque de `/app` reutilizan esta lectura). Un fallo no tumba el área: el
+  // enlace no sale y `/mis-academias` sí enseña el error.
+  const [carrito, formato, zona, academia, academiaDelTutor, misAcademias] =
     await Promise.all([
       cartCount(),
       getFormatoHora(),
       getViewerTimezone(),
       tengoAcademia(),
       roles.includes("tutor") ? academiaDelTutorParaMenu() : null,
+      roles.includes("alumno")
+        ? tengoAcademiasDeAlumno().catch(() => false)
+        : false,
     ]);
 
   // El modo de la ruta (asistente AL01/TU01 con "Guardar y salir", admin con su
@@ -95,7 +104,9 @@ export default async function AppLayout({
       <main className="flex flex-1 flex-col">
         <MiAcademiaProvider value={academia}>
           <TutorDeAcademiaProvider value={Boolean(academiaDelTutor)}>
-            {children}
+            <MisAcademiasProvider value={misAcademias}>
+              {children}
+            </MisAcademiasProvider>
           </TutorDeAcademiaProvider>
         </MiAcademiaProvider>
       </main>

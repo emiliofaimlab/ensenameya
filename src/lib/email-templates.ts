@@ -403,18 +403,25 @@ function tokenDe(x: Ctx): string | null {
 }
 
 /**
- * NTF-41/42 · el enlace del registro. Lleva el TOKEN de la invitación y no el
- * correo: el correo es un dato personal y en la URL acabaría en los registros
- * de Vercel, GA4 y PostHog (mismo criterio que `signup-form.tsx`, que lo pasa
- * por `sessionStorage`). `/signup` resuelve el token en servidor para dejar el
- * correo escrito. Ya escapado para ir en un `href`.
+ * NTF-41/42 · el enlace de la invitación. Va al Route Handler
+ * `/api/academias/invitacion/<token>` y NO a `/signup?invitacion=<token>`:
+ *   · el token no aterriza en la URL de ninguna PÁGINA, así que no lo capturan
+ *     GA4 ni PostHog (miden la URL de la página, no la de un 303);
+ *   · el handler lo guarda en una cookie httpOnly y redirige al registro sin él,
+ *     o, con sesión, a la pantalla de la tarjeta de la invitación.
+ * Tampoco lleva el correo: es un dato personal. `/signup` lo resuelve en
+ * servidor desde la cookie para dejarlo escrito.
+ *
+ * Sin token válido cae al registro pelado de siempre (`next`/`intent`), que
+ * sigue funcionando: la plaza aterriza por correo confirmado, no por token.
+ * Ya escapado para ir en un `href`.
  */
 function enlaceRegistro(x: Ctx, opts: { next?: string; intent?: "tutor" }): string {
+  const t = tokenDe(x);
+  if (t) return esc(`${x.base}/api/academias/invitacion/${t}`);
   const q = new URLSearchParams();
   if (opts.next) q.set("next", opts.next);
   if (opts.intent) q.set("intent", opts.intent);
-  const t = tokenDe(x);
-  if (t) q.set("invitacion", t);
   return esc(`${x.base}/signup?${q.toString()}`);
 }
 

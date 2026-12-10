@@ -4360,6 +4360,18 @@ export type Database = {
           profile_id: string
         }[]
       }
+      acceso_a_la_oferta: {
+        Args: { p_ref: string }
+        Returns: {
+          academia_id: string
+          academia_nombre: string
+          academia_slug: string
+          motivo: string
+          oferta_id: string
+          puede_reservar: boolean
+          puede_ver: boolean
+        }[]
+      }
       account_deletion_blockers: { Args: { p_user_id: string }; Returns: Json }
       account_deletion_state: { Args: { p_user_id: string }; Returns: Json }
       account_deletions_pendientes_de_barrido: {

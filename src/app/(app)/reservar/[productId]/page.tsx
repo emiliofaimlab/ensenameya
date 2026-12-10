@@ -4,6 +4,7 @@ import { notFound, redirect } from "next/navigation";
 import { getFormatoHora, getUserTimezone, requireUser } from "@/lib/auth/server";
 import { createClient } from "@/lib/supabase/server";
 import {
+  accesoALaOferta,
   getProductDetail,
   listClasesAbiertas,
   rangoPublicado,
@@ -13,6 +14,11 @@ import { bookingTotal, formatSessionTime, tutorNames } from "@/lib/booking";
 import { cartCount } from "@/lib/cart/resolve";
 import type { FormatoHora } from "@/lib/hora";
 import { PanelShell } from "@/components/layout/panel-shell";
+import {
+  AvisoNoReservable,
+  AvisoSoloAlumnos,
+  motivoNoReservable,
+} from "@/components/catalog/aviso-academia";
 import { SlotPicker } from "./slot-picker";
 
 export const metadata = { title: "Elegir horario · Enséñame Ya" };
@@ -53,8 +59,54 @@ export default async function ReservarPage({
   const { user } = await requireUser();
 
   // getProductDetail solo devuelve productos reservables (active + tutor aprobado).
-  const product = await getProductDetail(productId);
-  if (!product) notFound();
+  // L4 · RA-07 · y `acceso_a_la_oferta` va EN PARALELO, no detrás: decide el
+  // aviso cuando la oferta es de una academia (privada que no ve, o que ve y
+  // no puede reservar). En una independiente contesta y no se usa; una
+  // llamada más en la misma tanda no añade profundidad. Solo pinta: la
+  // barrera sigue siendo `create_booking_line`.
+  const [product, acceso] = await Promise.all([
+    getProductDetail(productId),
+    accesoALaOferta(productId),
+  ]);
+  if (!product) {
+    // Privada viva de una academia activa que quien mira no puede ver: el
+    // aviso, como en `/mentorias/<id>`. Cualquier otra cosa, 404 sin confirmar
+    // que exista. Sin `redirect()` (regla de oro 13).
+    if (
+      acceso?.academia &&
+      !acceso.puedeVer &&
+      acceso.motivo === "solo_alumnos"
+    ) {
+      return <AvisoSoloAlumnos academia={acceso.academia} conSesion />;
+    }
+    notFound();
+  }
+
+  // L4 · la ve pero no la puede reservar (academia sin reservas, la asigna la
+  // academia, sin acuerdo…): el motivo en vez del calendario, que solo
+  // acabaría en error al pagar. Mismo criterio que la ficha.
+  if (product.academyId && acceso?.puedeReservar === false) {
+    const academia = product.academia ?? acceso.academia ?? null;
+    return (
+      <PanelShell
+        sidebar={false}
+        back={{ href: `/mentorias/${productId}`, label: "Volver a la mentoría" }}
+      >
+        <h1 className="text-2xl font-bold tracking-tight text-balance text-[#19191f] sm:text-[24px]">
+          {product.title}
+        </h1>
+        <AvisoNoReservable
+          texto={motivoNoReservable(
+            acceso.motivo,
+            acceso.academia?.name ?? product.academia?.name ?? "La academia",
+          )}
+          academia={
+            acceso.motivo === "academia_no_disponible" ? null : academia
+          }
+        />
+      </PanelShell>
+    );
+  }
 
   // RG-01 (24-oct) · una clase grupal YA NACIDA no tiene horarios que elegir:
   // llega aquí un enlace viejo o guardado. Se manda a elegir en su plantilla.

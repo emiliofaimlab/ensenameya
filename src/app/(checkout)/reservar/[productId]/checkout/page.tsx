@@ -16,6 +16,7 @@ import { createClient } from "@/lib/supabase/server";
 import { CheckoutForm } from "@/components/checkout/checkout-form";
 import { ChangeSlotLink } from "@/components/checkout/change-slot-link";
 import { CheckoutSteps } from "@/components/checkout/checkout-steps";
+import { AvisoLegalAcademia } from "../../../aviso-academia";
 
 export const metadata = { title: "Confirmar pago · Enséñame Ya" };
 
@@ -192,9 +193,30 @@ export default async function CheckoutPage({
   // Vercel— mientras el calendario que las eligió y `/reservas/[id]/pagar` sí la
   // usan. O sea que podía enseñar una hora distinta de la reservada.
   // …y en qué formato se escribe, que es la otra mitad de la misma promesa.
-  const [tz, formato] = await Promise.all([
+  //
+  // L4 · RA-13 · y, si la oferta es de una academia, su nombre y su enlace de
+  // políticas para el texto legal. En la MISMA tanda: no depende de nada más.
+  // Por RLS (`academies_select_active`): una suspendida llega `null` y el texto
+  // cae a la marca que ya trajo la ficha (reservar ahí lo para la BD, RA-20).
+  const [tz, formato, academiaLegal] = await Promise.all([
     getUserTimezone(),
     getFormatoHora(),
+    product.academyId
+      ? (async () => {
+          const supabase = await createClient();
+          const { data, error } = await supabase
+            .from("academies")
+            .select("name, slug, policies_url")
+            .eq("id", product.academyId!)
+            .maybeSingle();
+          if (error) console.error("[checkout] academia:", error.code, error.message);
+          return {
+            name: data?.name ?? product.academia?.name ?? "la academia",
+            slug: data?.slug ?? product.academia?.slug ?? null,
+            policiesUrl: data?.policies_url ?? null,
+          };
+        })()
+      : null,
   ]);
   // 🔑 QUIÉN COBRA LO DECIDE EL PAÍS DEL ALUMNO (dictado del 9-sep-2026).
   //
@@ -311,6 +333,8 @@ export default async function CheckoutPage({
       </div>
 
       <CheckoutForm
+        // L4 · RA-13 · oferta de academia: sin créditos ni regalos.
+        sinCreditos={Boolean(product.academyId)}
         simulado={simulado}
         // El radio tarjeta/PayPal solo existe si de verdad hay dos caminos: la
         // ruta del pagador nombra a PayPal Y el riel está encendido en este
@@ -366,6 +390,10 @@ export default async function CheckoutPage({
             : undefined
         }
       />
+
+      {/* L4 · RA-13 · oferta de academia: sus políticas junto a los términos
+          de Enséñame Ya. Las independientes siguen como siempre. */}
+      {academiaLegal ? <AvisoLegalAcademia academia={academiaLegal} /> : null}
     </div>
   );
 }

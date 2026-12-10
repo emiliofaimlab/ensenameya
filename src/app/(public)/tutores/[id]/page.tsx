@@ -6,6 +6,7 @@ import { notFound } from "next/navigation";
 import type { LucideIcon } from "lucide-react";
 import {
   BarChart3Icon,
+  BuildingIcon,
   CalendarIcon,
   ClockIcon,
   GlobeIcon,
@@ -127,8 +128,9 @@ export async function generateMetadata({
   // que es un fallo que solo aparece en el `typecheck`, no aquí.
   const id = await tutorIdFrom((await params).id);
   const data = id ? await getTutorDetail(id) : null;
-  const t = data?.tutor;
-  if (!t) return { title: "Tutor" };
+  // L4 · D-8 · el tutor de una academia suspendida es 404: tampoco metadatos.
+  if (!data || data.academiaNoVisible) return { title: "Tutor" };
+  const t = data.tutor;
 
   const name = t.displayName ?? t.headline ?? "Tutor";
   const avatar = storageUrl("avatars", t.avatarPath);
@@ -211,8 +213,12 @@ export default async function TutorProfilePage({
       ).data ?? [],
     ),
   ]);
-  if (!data) notFound();
-  const { tutor, products } = data;
+  // L4 · D-8 · tutor de una academia suspendida o en borrador → 404, como si
+  // no existiera. Sin `redirect()` (regla de oro 13).
+  if (!data || data.academiaNoVisible) notFound();
+  // L4 · `products` ya llega solo con las PÚBLICAS (§6): las privadas de su
+  // academia viven en la página de la academia y en «Mis academias».
+  const { tutor, products, academia } = data;
   // G2 · el panel de reserva solo lleva las 1:1: una grupal se reserva en su
   // propio selector (RG-01, 24-oct: clases abiertas + horarios libres). M10 ·
   // si el tutor SOLO da grupales, ese panel decía «Este tutor aún no tiene
@@ -220,6 +226,16 @@ export default async function TutorProfilePage({
   // Son PLANTILLAS (`getTutorDetail` no trae las clases nacidas).
   const unoAUno = products.filter((p) => p.pricingModel !== "group");
   const grupales = products.filter((p) => p.pricingModel === "group");
+  // L4 · RA-22 / RA-24 · una PÚBLICA de academia se ve aquí, pero puede no
+  // reservarse: `assignment_mode = 'assigned'` (la asigna la academia) o una
+  // academia sin acuerdo. Al panel solo entran las reservables; las demás
+  // siguen en «Mentorías» con su tarjeta, que lleva a su ficha y a su aviso
+  // (`AvisoNoReservable`, donde `acceso_a_la_oferta` sigue de red). Sin esto
+  // el panel enseñaba calendario y «Reservar», y `create_booking_line` la
+  // rechazaba con el alumno ya pagando. Lo decide `getTutorDetail` con
+  // `assignment_mode` del propio `select` y una sola pregunta por academia.
+  const noReservables = new Set(data.noReservables);
+  const reservables = unoAUno.filter((p) => !noReservables.has(p.id));
 
   const respuesta = responseTimeLabel(respuestaMin);
   // Escribirse a uno mismo no es una conversación (la RPC lo rechaza igual;
@@ -624,6 +640,28 @@ export default async function TutorProfilePage({
                   </p>
                 ) : null}
 
+                {/* L4 · RA-06 · la marca de la academia con la piel de la meta
+                    (blanco sobre azul), en su propia línea. La página de la
+                    academia es pública: enlace a mano sin riesgo de la regla
+                    de oro 13. Antes de los botones (order-7) en móvil. */}
+                {academia ? (
+                  <p className="mt-1.5 flex items-center gap-1.5 text-[13px] text-white/90 max-lg:order-6 max-lg:basis-full max-lg:justify-center lg:text-sm">
+                    <BuildingIcon
+                      className="size-3.5 shrink-0 lg:size-4"
+                      aria-hidden
+                    />
+                    <span>
+                      Da clases con{" "}
+                      <Link
+                        href={`/academias/${academia.slug}`}
+                        className="font-semibold text-white hover:underline"
+                      >
+                        {academia.name}
+                      </Link>
+                    </span>
+                  </p>
+                ) : null}
+
                 {/* G-06 · preguntar ANTES de pagar. Va aquí, junto al nombre y a
                     la altura del panel de reserva, porque es el mismo momento:
                     se está decidiendo si comprarle a esta persona.
@@ -672,7 +710,7 @@ export default async function TutorProfilePage({
                     >
                       <CalendarIcon className="size-4 shrink-0" aria-hidden />
                       {/* Q3 · si solo da grupales, #reservar enseña sus clases (M10). */}
-                      {unoAUno.length === 0 && grupales.length > 0
+                      {reservables.length === 0 && grupales.length > 0
                         ? "Ver sus clases"
                         : `Reserva con ${nombreCorto}`}
                     </a>
@@ -995,7 +1033,7 @@ export default async function TutorProfilePage({
             id="reservar"
             className="max-lg:order-4 max-lg:scroll-mt-44 lg:col-start-2 lg:row-start-1 lg:row-end-3 lg:mt-[69px]"
           >
-            {unoAUno.length === 0 && grupales.length > 0 ? (
+            {reservables.length === 0 && grupales.length > 0 ? (
               // M10 · mismo marco que `GrupalPanel`. `Link` sirve: la ficha de
               // la clase es pública, sin guarda que redirija (regla de oro 13).
               <aside className="rounded-[18px] border border-[#e0e0e0] bg-card p-6 shadow-[0_12px_32px_rgb(0_0_0/0.08)] lg:sticky lg:top-24">
@@ -1034,7 +1072,8 @@ export default async function TutorProfilePage({
             <BookingPanel
               // G2 · las grupales no tienen horarios que elegir: salen en la
               // lista de mentorías con su tarjeta y se inscriben en su ficha.
-              products={unoAUno}
+              // L4 · solo las que se pueden reservar (ver `reservables`).
+              products={reservables}
               selectedId={sp.p}
               selectedDay={sp.d}
               selectedTime={sp.h}
@@ -1061,6 +1100,9 @@ export default async function TutorProfilePage({
 
                 En la propia ficha del tutor no se ofrece: todas las mentorías
                 de esta página son suyas y `comprar_regalo` las rechaza todas.
+
+                L4 · RA-13 · en las de academia tampoco: lo decide el panel
+                sobre la mentoría ELEGIDA (`chosen.academia`).
               */
               regaloHrefFor={
                 esMiFicha

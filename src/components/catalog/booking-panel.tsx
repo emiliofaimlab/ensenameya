@@ -313,9 +313,14 @@ export async function BookingPanel({
    * callejón corto pero real, y desde aquí sería peor que desde `/regalar`:
    * quien no tiene cuenta pasaría antes por el alta entera para leerlo. Sin
    * total cerrado se reserva por horas, no se regala.
+   *
+   * L4 · RA-13 · y que NO sea de una academia: `comprar_regalo` las rechaza
+   * («las clases de academia no se pueden regalar»). Se mira aquí, sobre la
+   * ELEGIDA, y no solo en quien llama: en la ficha de un tutor el panel lleva
+   * varias mentorías y quien llama no sabe cuál se va a elegir.
    */
   const regaloHref =
-    regaloHrefFor && chosen && precio?.isTotal
+    regaloHrefFor && chosen && !chosen.academia && precio?.isTotal
       ? regaloHrefFor(chosen.id)
       : null;
 

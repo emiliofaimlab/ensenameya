@@ -38,6 +38,8 @@ export const RUTAS_PRIVADAS = [
   // Mismo par que /tutor: /academia a secas cerraría también /academias (pública).
   "/academia$",
   "/academia/",
+  // L4 · las academias del ALUMNO (`(app)`, con guarda).
+  "/mis-academias",
   "/login",
   "/signup",
   "/reset",

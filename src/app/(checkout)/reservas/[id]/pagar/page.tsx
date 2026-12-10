@@ -11,6 +11,7 @@ import { createClient } from "@/lib/supabase/server";
 import { Precio } from "@/components/precio/precio";
 import { bookingFormatLabel, formatSessionTime, tienePropuestaViva, tutorCards } from "@/lib/booking";
 import { ResumePayment } from "@/components/checkout/resume-payment";
+import { AvisoLegalAcademia } from "../../../aviso-academia";
 import { metodosDeCheckout } from "@/lib/payments";
 import { PaymentPolicy } from "@/components/checkout/payment-policy";
 import { SessionRef } from "@/components/room/session-ref";
@@ -68,7 +69,7 @@ export default async function PagarReservaPage({
     .from("bookings")
     .select(
       // L3 · `mandatory` + academia (RA-25): la FK se nombra (regla de oro 10).
-      "id, status, student_id, tutor_id, product_id, total_amount, currency, num_sessions, session_duration_min, payer_country, mandatory, academies!bookings_academy_id_fkey(name), products(title, auto_accept_bookings), sessions(id, start_at, session_ref)",
+      "id, status, student_id, tutor_id, product_id, total_amount, currency, num_sessions, session_duration_min, payer_country, mandatory, academy_id, academies!bookings_academy_id_fkey(name, slug, policies_url), products(title, auto_accept_bookings), sessions(id, start_at, session_ref)",
     )
     .eq("id", id)
     .maybeSingle();
@@ -239,7 +240,27 @@ export default async function PagarReservaPage({
             Los datos de tu tarjeta viajan directamente a nuestro proveedor de
             pagos: nunca pasan por Enséñame Ya.
           </p>
-          <ResumePayment bookingId={booking.id} paypalDisponible={paypal} />
+          {/* L4 · RA-13 · reserva de academia: sin créditos ni regalos. Por
+              `academy_id` y no por el embed, que llega `null` si la academia
+              está suspendida (RLS) y no por eso deja de ser suya. */}
+          <ResumePayment
+            bookingId={booking.id}
+            paypalDisponible={paypal}
+            sinCreditos={Boolean(booking.academy_id)}
+          />
+          {/* L4 · RA-13 · reserva de academia: sus políticas junto a los
+              términos de Enséñame Ya. `academies` llega `null` en las
+              independientes (y en la de una academia suspendida, por RLS). */}
+          {booking.academies ? (
+            <AvisoLegalAcademia
+              academia={{
+                name: booking.academies.name,
+                slug: booking.academies.slug,
+                policiesUrl: booking.academies.policies_url,
+              }}
+              className="mt-4"
+            />
+          ) : null}
         </PanelCard>
       </div>
     </div>

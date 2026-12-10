@@ -1017,10 +1017,11 @@ assert.equal(papelDelAviso("group_enrolled_student", null), "alumno");
 
 // ── L1 · ACADEMIAS: NTF-41 a NTF-44 y NTF-48 ────────────────────────────────
 //
-// NTF-41/42 se mandan directos (`lib/academias/invitaciones.ts`). El enlace del
-// registro lleva el TOKEN y nunca el correo: en la URL acabaría en los registros
-// de Vercel, GA4 y PostHog. Y el token entra en un `href` sin pasar por un
-// constructor de URL del cliente, así que solo se acepta hex.
+// NTF-41/42 se mandan directos (`lib/academias/invitaciones.ts`). El enlace va
+// al Route Handler `/api/academias/invitacion/<token>`, que guarda el token en
+// una cookie httpOnly y redirige a `/signup` SIN él: ni el token ni el correo
+// aterrizan en la URL de una página (GA4 y PostHog la capturan). Y el token
+// entra en un `href` sin pasar por un constructor de URL, así que solo hex.
 {
   const TOKEN = "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718";
   const alumno = renderEmail({
@@ -1029,10 +1030,11 @@ assert.equal(papelDelAviso("group_enrolled_student", null), "alumno");
     nombre: "", baseUrl: BASE, ahora: AHORA,
   })!;
   assert.ok(
-    alumno.text.includes(`${BASE}/signup?next=%2Fmis-academias&invitacion=${TOKEN}`),
-    "NTF-42 no lleva al registro con la invitación y next a /mis-academias",
+    alumno.text.includes(`${BASE}/api/academias/invitacion/${TOKEN}`),
+    "NTF-42 no lleva al enlace de la invitación (/api/academias/invitacion/<token>)",
   );
-  assert.ok(!/@/.test(alumno.text.match(/\/signup\?\S*/)![0]), "NTF-42 metió un correo en la URL");
+  assert.ok(!alumno.text.includes("/signup?"), "NTF-42 volvió a poner el token en la URL de /signup");
+  assert.ok(!/@/.test(alumno.text.match(/\/api\/academias\/invitacion\/\S*/)![0]), "NTF-42 metió un correo en la URL");
   assert.ok(alumno.subject.includes("Academia Sol"), "NTF-42 perdió el nombre de la academia");
 
   const tutor = renderEmail({
@@ -1041,8 +1043,8 @@ assert.equal(papelDelAviso("group_enrolled_student", null), "alumno");
     nombre: "", baseUrl: BASE, ahora: AHORA,
   })!;
   assert.ok(
-    tutor.text.includes(`${BASE}/signup?intent=tutor&invitacion=${TOKEN}`),
-    "NTF-41 no lleva al alta de tutor con la invitación",
+    tutor.text.includes(`${BASE}/api/academias/invitacion/${TOKEN}`),
+    "NTF-41 no lleva al enlace de la invitación (/api/academias/invitacion/<token>)",
   );
 
   const malo = renderEmail({
@@ -1051,6 +1053,10 @@ assert.equal(papelDelAviso("group_enrolled_student", null), "alumno");
     nombre: "", baseUrl: BASE, ahora: AHORA,
   })!;
   assert.ok(!malo.html.includes("<script>x"), "NTF-41 coló un token que no es hex en el href");
+  assert.ok(
+    malo.text.includes(`${BASE}/signup?intent=tutor`),
+    "NTF-41 sin token válido debería caer al alta de tutor pelada",
+  );
 
   // NTF-44 · el motivo lo escribe un admin: sale, y escapado.
   const rechazo = renderEmail({

@@ -85,8 +85,15 @@ type Apertura =
 export function ResumePayment({
   bookingId,
   paypalDisponible = false,
+  sinCreditos = false,
 }: {
   bookingId: string;
+  /**
+   * L4 · RA-13 · reserva de una academia: ni créditos ni regalos. No se monta
+   * el selector y el cobro se abre directo, como quien no tiene ningún
+   * crédito. La BD es la que lo impide de verdad; esto evita ofrecerlo.
+   */
+  sinCreditos?: boolean;
   /**
    * ¿Se le puede ofrecer PayPal? Lo resuelve el servidor (`metodosDeCheckout`).
    * Con `false` esta pantalla es exactamente la de siempre. El porqué de cada
@@ -100,7 +107,9 @@ export function ResumePayment({
    * sea que aún está leyendo: de eso depende que «Continuar al pago» esté
    * apagado, para que nadie abra el cobro un segundo antes de ver su crédito.
    */
-  const [credito, setCredito] = useState<CambioDeCredito | null>(null);
+  const [credito, setCredito] = useState<CambioDeCredito | null>(
+    sinCreditos ? { tipo: "sin-credito" } : null,
+  );
   // Qué reserva se abrió ya. Con la clave dentro y no un booleano, StrictMode
   // no abre dos veces y una navegación a OTRA reserva sí vuelve a abrir.
   const abiertoPara = useRef<string | null>(null);
@@ -221,7 +230,10 @@ export function ResumePayment({
     abiertoPara.current = bookingId;
 
     void (async () => {
-      const preguntar = await hayQueElegirCredito(createClient(), bookingId);
+      // RA-13 · sin créditos no hay nada que elegir ni que leer.
+      const preguntar = sinCreditos
+        ? false
+        : await hayQueElegirCredito(createClient(), bookingId);
       // El selector ya decidió por su cuenta mientras esto viajaba.
       if (decidido.current) return;
       decidido.current = true;
@@ -231,7 +243,7 @@ export function ResumePayment({
       }
       await abrirCobro(bookingId);
     })();
-  }, [bookingId, abrirCobro]);
+  }, [bookingId, abrirCobro, sinCreditos]);
 
   /**
    * El selector se monta desde el primer render y NO solo en la fase de elegir:
@@ -244,14 +256,15 @@ export function ResumePayment({
    * aplicado», que informa sin prometer nada.
    */
   const eligiendoTodavia =
-    apertura.fase === "abriendo" ||
+    !sinCreditos &&
+    (apertura.fase === "abriendo" ||
     apertura.fase === "eligiendo" ||
     // 🎁 ⚠️ Con la mentoría GRATIS no se monta: no hay crédito que financie
     // nada (`creditoTotal` es 0 porque el precio era 0). El selector no pinta
     // nada ahí, pero avisa igual, y ese aviso devuelve la pantalla de "credito"
     // a "eligiendo" —el ping-pong que dejaba al alumno sin botón de confirmar—.
     // Ver el mismo bloque en `checkout-form.tsx`.
-    (apertura.fase === "credito" && apertura.creditoTotal > 0);
+    (apertura.fase === "credito" && apertura.creditoTotal > 0));
 
   const creditoAplicado = credito?.tipo === "aplicado" ? credito.cubre : 0;
 

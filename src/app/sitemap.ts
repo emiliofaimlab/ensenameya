@@ -1,9 +1,32 @@
 import type { MetadataRoute } from "next";
+import { createClient } from "@supabase/supabase-js";
 
-import { createClient } from "@/lib/supabase/server";
+import type { Database } from "@/lib/database.types";
 import { siteUrl } from "@/lib/site-url";
 import { RUTAS_FIJAS } from "@/lib/seo";
 import { productPath, tutorPath } from "@/lib/catalog/queries";
+
+/**
+ * L4 · sin cookies, el sitemap ya no es dinámico: se regenera cada hora. Una
+ * hora de retraso en anunciar una ficha nueva no le cuesta nada a Google.
+ */
+export const revalidate = 3600;
+
+/**
+ * L4 · cliente ANÓNIMO, sin cookies ni sesión. Con el cliente de
+ * `lib/supabase/server` el sitemap se generaba con la sesión de quien lo
+ * pidiera: un alumno de la lista de una academia veía (y podía dejar cacheadas)
+ * las ofertas PRIVADAS, y un tutor sus borradores. Lo que se le ofrece a
+ * Google es lo que ve un anónimo, ni más ni menos. Es la clave pública
+ * (`NEXT_PUBLIC_*`), no `service_role`: sigue sujeto a la RLS.
+ */
+function clienteAnonimo() {
+  return createClient<Database>(
+    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+    { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } },
+  );
+}
 
 /**
  * Lo que se le ofrece a Google. Las fijas salen de `lib/seo.ts`; las de ficha
@@ -22,14 +45,18 @@ import { productPath, tutorPath } from "@/lib/catalog/queries";
  */
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const base = siteUrl();
-  const supabase = await createClient();
+  const supabase = clienteAnonimo();
 
   const [tutores, productos, categorias, academias] = await Promise.all([
     supabase
       // La tabla y no `tutors_public`: el slug no está en la vista, y anon
       // tiene `select` de tabla sobre `tutor_profiles`.
       .from("tutor_profiles")
-      .select("profile_id, slug")
+      // L4 · D-8 · el tutor de una academia suspendida o en borrador da 404:
+      // no se anuncia. FK NOMBRADA (regla 10); a un anónimo la RLS de
+      // `academies` solo le deja ver las activas, así que el embed nulo con
+      // `academy_id` puesto es exactamente ese caso.
+      .select("profile_id, slug, academy_id, academia:academies!tutor_profiles_academy_id_fkey(status)")
       .eq("approval_status", "approved"),
     // RG-01 (24-oct) · la plantilla grupal es la ficha que se indexa, como una
     // 1:1; las clases que nacen de ella (`group_template_id`) no tienen ficha propia.
@@ -37,6 +64,8 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       .from("products")
       .select("id, slug, updated_at")
       .eq("status", "active")
+      // L4 · §6: explícito aunque el cliente sea anónimo y la RLS ya lo tape.
+      .eq("visibility", "public")
       .is("group_template_id", null),
     supabase.from("categories").select("slug").eq("is_active", true),
     supabase.from("academies_public").select("slug"),
@@ -60,6 +89,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   return [
     ...RUTAS_FIJAS.map((r) => url(r)),
     ...(tutores.data ?? [])
+      .filter((t) => t.academy_id == null || t.academia?.status === "active")
       .map((t) => url(tutorPath({ id: t.profile_id, slug: t.slug }))),
     ...(productos.data ?? []).map((p) =>
       url(productPath(p), p.updated_at ? new Date(p.updated_at) : ahora),

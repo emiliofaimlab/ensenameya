@@ -5,7 +5,9 @@ import { notFound } from "next/navigation";
 import {
   BuildingIcon,
   ExternalLinkIcon,
+  FileTextIcon,
   GraduationCapIcon,
+  LockIcon,
   StarIcon,
   UsersIcon,
 } from "lucide-react";
@@ -19,7 +21,6 @@ import { Container } from "@/components/layout/container";
 import { Section } from "@/components/layout/section";
 import { BookingPanel } from "@/components/catalog/booking-panel";
 import { CancellationPolicy } from "@/components/catalog/cancellation-policy";
-import { hrefRegalar } from "@/components/catalog/regalo-links";
 import { ProductCard } from "@/components/catalog/product-card";
 import { ShareButton } from "@/components/catalog/share-button";
 import { TutorCard } from "@/components/catalog/tutor-card";
@@ -28,7 +29,13 @@ import {
   TutorReviews,
 } from "@/components/catalog/tutor-reviews";
 import { PrecioDesde } from "@/components/precio/precio";
-import { getAcademyDetail } from "@/lib/catalog/queries";
+import { getAcademyDetail, type ProductTutor } from "@/lib/catalog/queries";
+import {
+  misAcademias,
+  ofertasPrivadas,
+  type OfertaPrivada,
+} from "@/app/(app)/mis-academias/datos";
+import { hrefPoliticas, tienePoliticas } from "../politicas";
 import { initialsFrom, storageUrl } from "@/lib/catalog/format";
 import { TextoLargo } from "@/components/ui/texto-largo";
 
@@ -62,11 +69,11 @@ export async function generateMetadata({
 /**
  * P-ACA-02 · ficha pública de una academia aliada.
  *
- * Reúne lo que ya existe —sus tutores, las mentorías de esos tutores y las
- * reseñas de sus alumnos— bajo una marca. **No hay nada nuevo detrás**: la
- * academia no cobra, no recibe payouts y no tiene mentorías propias, y quien
- * reserva aquí crea el mismo `booking` contra el mismo tutor que si hubiera
- * entrado por `/tutores` (`docs/B2B-ACADEMIAS.md`).
+ * Reúne sus tutores, sus ofertas públicas y las reseñas de sus alumnos bajo
+ * una marca. Desde el cierre de academias (L4 · A4, `docs/REQUERIMIENTOS.md`
+ * RA-06/07/13/20) además: el enlace a sus políticas, la sección «Solo para
+ * alumnos de la academia» con las PRIVADAS cuando quien mira está en su lista,
+ * 404 si está suspendida y ningún «Regalar» (las de academia no se regalan).
  *
  * ⚠️ Las mentorías enlazan a `/mentorias/<id>`, la ficha PÚBLICA, y no a
  * `/reservar/<id>`: esa vive en `(app)`, detrás de una guarda, y enlazarla a
@@ -87,24 +94,89 @@ export default async function AcademyPage({
   // La zona y el formato de hora van en la misma tanda que la academia: los
   // pide el panel de reserva y no dependen de ella (RN-02).
   //
-  // La sesión entra en la MISMA tanda, y es nueva en esta página: la necesita
-  // `hrefRegalar` para resolver en servidor a dónde lleva «Regalar esta
-  // mentoría» (regla de oro 13). Va por `getSessionContext()` —`getClaims()` +
+  // La sesión entra en la MISMA tanda: decide si se buscan las ofertas
+  // PRIVADAS (L4 · RA-07). Va por `getSessionContext()` —`getClaims()` +
   // `cache()`—, nunca por `auth.getUser()`, y en paralelo porque no depende de
   // nada: encadenarla le añadiría un peldaño a la cascada de una ficha pública.
-  const [data, timeZone, formato, { user, onboardingComplete }] =
-    await Promise.all([
-      getAcademyDetail(slug),
-      getViewerTimezone(),
-      getFormatoHora(),
-      getSessionContext(),
-    ]);
+  // El estado y el enlace de políticas los trae `getAcademyDetail` (una sola
+  // lectura de `academies`, en paralelo con la vista).
+  //
+  // `misAcademias()` también en la tanda (memoizada, sin sesión no viaja):
+  // decide si quien mira es ALUMNO ACTIVO de esta academia, que es lo único
+  // que abre la sección de privadas (ver abajo).
+  // Un fallo de lectura LANZA (lo recoge `error.tsx`): pintarlo como 404 sería
+  // la mentira creíble de la regla 10.
+  const [data, timeZone, formato, { user }, mias] = await Promise.all([
+    getAcademyDetail(slug),
+    getViewerTimezone(),
+    getFormatoHora(),
+    getSessionContext(),
+    misAcademias(),
+  ]);
   // `notFound()` y no un 403: para un visitante anónimo una academia en
   // borrador no existe, y decirle «existe pero no puedes verla» filtra que
   // estamos preparando una.
-  if (!data) notFound();
+  //
+  // L4 · RA-20 / D-8 · y SUSPENDIDA tampoco, para nadie: ni para su lista ni
+  // para su owner (que la ve por RLS en `academies`; su portal es `/academia`).
+  // `getAcademyDetail` ya devuelve `null` si no está `active`; el `status` se
+  // repite aquí como cinturón.
+  if (!data || data.academy.status !== "active") notFound();
 
-  const { academy, tutors, products, reviews } = data;
+  const { academy, tutors, reviews } = data;
+
+  /**
+   * L4 · RA-07 · «Solo para alumnos de la academia». SOLO para el alumno
+   * ACTIVO de su lista, y no para todo el que la RLS deja leer privadas: el
+   * admin de EY, el owner, el tutor dueño o un exalumno con reserva también
+   * las leen (`products_select_*`), pero `create_booking_line` les rechazaría
+   * la reserva y el rótulo «estás en la lista» les mentiría. Los tutores salen
+   * de `getAcademyDetail`, que ya los trajo: un peldaño menos.
+   */
+  const esAlumno =
+    !!user && mias.academias.some((a) => a.id === academy.id);
+  const tutoresPorId = new Map<string, ProductTutor>(
+    tutors.map((t) => [
+      t.id,
+      {
+        id: t.id,
+        displayName: t.displayName,
+        avatarPath: t.avatarPath,
+        headline: t.headline,
+        ratingAvg: t.ratingAvg,
+        ratingCount: t.ratingCount,
+      },
+    ]),
+  );
+  const { ofertas: privadasLeidas, error: errorPrivadas }: {
+    ofertas: OfertaPrivada[];
+    error: { message: string } | null;
+  } = esAlumno
+    ? await ofertasPrivadas([academy.id], tutoresPorId)
+    : { ofertas: [], error: null };
+
+  // §6 · la lista pública filtra `visibility = 'public'` EXPLÍCITAMENTE:
+  // `getAcademyDetail` no lo filtra a propósito y le llegan las privadas que
+  // la RLS deja leer. Nada de «quitar las que devolvió la otra consulta»: si
+  // esa fallara, las privadas se colarían aquí.
+  const products = data.products.filter((p) => p.visibility === "public");
+  // Las privadas, solo de tutores APROBADOS: `getAcademyDetail` ya los filtra
+  // y `ofertasPrivadas` no (el owner ve por RLS las de uno sin aprobar).
+  const idsPrivadasDeAprobados = new Set(
+    data.products.filter((p) => p.visibility === "private").map((p) => p.id),
+  );
+  const privadas = privadasLeidas.filter((p) => idsPrivadasDeAprobados.has(p.id));
+  // El panel de reserva: las públicas y, para la lista, las privadas que se
+  // reservan (las `assigned` las pone la academia en su agenda, RA-24).
+  // Y fuera las que `create_booking_line` rechazaría (asignadas, o de pago sin
+  // acuerdo, RA-22/24): se ven como tarjeta, no se ofrecen en el panel.
+  const noReservables = new Set(data.noReservables);
+  const reservables = [...products, ...privadas.filter((p) => !p.asignada)].filter(
+    (p) => !noReservables.has(p.id),
+  );
+  const politicas = tienePoliticas(academy.policiesUrl)
+    ? hrefPoliticas(academy.policiesUrl, slug)
+    : null;
   const logo = storageUrl("avatars", academy.logoPath);
   const marca = academy.brandColor ?? "var(--color-brand)";
 
@@ -270,6 +342,17 @@ export default async function AcademyPage({
                   text={academy.tagline ?? undefined}
                   className="border-white/40 bg-white/10 text-white hover:bg-white/20"
                 />
+                {politicas ? (
+                  <a
+                    href={politicas.href}
+                    target="_blank"
+                    rel="noopener noreferrer nofollow"
+                    className="inline-flex items-center gap-1.5 text-[13.5px] font-medium text-white/90 hover:underline"
+                  >
+                    <FileTextIcon className="size-3.5" />
+                    Políticas de la academia
+                  </a>
+                ) : null}
                 {academy.website ? (
                   <a
                     href={academy.website}
@@ -351,6 +434,39 @@ export default async function AcademyPage({
           )}
         </Section>
 
+        {/* L4 · RA-07 · las privadas, solo para la lista activa. Misma
+            rejilla y misma tarjeta que las públicas: lo único que cambia es el
+            candado del título. Sin «Regalar» (RA-13): la tarjeta no lo ofrece
+            y el panel de abajo tampoco. */}
+        {privadas.length > 0 || errorPrivadas ? (
+          <Section
+            id="solo-alumnos"
+            className="scroll-mt-20 border-t border-[#ebebeb]"
+          >
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <h2 className="inline-flex items-center gap-2 text-[20px] font-bold text-[#212121]">
+                <LockIcon className="size-4 text-(--marca)" />
+                Solo para alumnos de la academia
+              </h2>
+              <span className="text-[13.5px] text-[#666666]">
+                Las ves porque estás en la lista de {academy.name}
+              </span>
+            </div>
+            {errorPrivadas ? (
+              <p className="mt-4 text-[15px] text-[#bf3333]">
+                No pudimos cargar las mentorías de tu academia. Recarga la
+                página.
+              </p>
+            ) : (
+              <div className="mt-5 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+                {privadas.map((p) => (
+                  <ProductCard key={p.id} product={p} action="ver" />
+                ))}
+              </div>
+            )}
+          </Section>
+        ) : null}
+
         {reviews.length > 0 ? (
           <Section className="border-t border-[#ebebeb]">
             <h2 className="text-[20px] font-bold text-[#212121]">
@@ -395,7 +511,7 @@ export default async function AcademyPage({
           className="max-lg:scroll-mt-44 lg:col-start-2 lg:row-start-1 lg:row-end-3 lg:mt-[69px]"
         >
           <BookingPanel
-            products={products}
+            products={reservables}
             selectedId={sp.p}
             selectedDay={sp.d}
             selectedTime={sp.h}
@@ -407,26 +523,11 @@ export default async function AcademyPage({
             compact
             autoAcceptLine
             /*
-              Punto 9 (16-sep) · «Regalar esta mentoría», la TERCERA ficha con
-              panel de reserva y la que se quedó fuera del lote. Misma forma que
-              en `/mentorias/[id]` y `/tutores/[id]`.
-
-              🔴 Regla de oro 13 · `/regalar/mentoria/<id>` vive en `(app)` y
-              empieza por `requireUser()`. Escribir esa ruta a mano en un
-              `<Link>` desde esta pantalla PÚBLICA es exactamente el enlace que
-              deja el árbol vacío y pide el RSC en bucle al pulsarlo sin sesión
-              —y el `check:enlaces` lo caza, incluso dentro de un comentario—.
-              Por eso el destino lo resuelve `hrefRegalar()` aquí, en servidor y
-              con la sesión delante, y el panel recibe una URL que ya no rebota.
-
-              Aquí no hay `esMiFicha`/`esMiMentoria` que valga: las mentorías de
-              una academia son de VARIOS tutores y `regaloHrefFor` devuelve
-              `string`, así que no puede apagarse mentoría a mentoría. Ver
-              `dudas`.
+              L4 · RA-13 · SIN «Regalar». Las mentorías de esta página son todas
+              de la academia, y las de academia no se regalan
+              (`comprar_regalo` lo rechaza, 20261017110000). Sin
+              `regaloHrefFor` el panel no pinta el enlace.
             */
-            regaloHrefFor={(productId) =>
-              hrefRegalar(productId, { user, onboardingComplete })
-            }
           />
         </div>
       </Container>

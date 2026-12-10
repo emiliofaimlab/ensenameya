@@ -143,6 +143,13 @@ export function ProductCard({
   const tutorAvatar = storageUrl("avatars", product.tutor?.avatarPath ?? null);
   const tutorName =
     product.tutor?.displayName ?? product.tutor?.headline ?? "Tutor";
+  /**
+   * L4 · RA-06 · una oferta de academia se firma «{Academia} · con {tutor}»:
+   * se reserva con la persona, pero la vende la academia. Sale del embed con
+   * FK nombrada de `PRODUCT_CARD_SELECT` (regla 10); `null` en las
+   * independientes, que se quedan exactamente como estaban.
+   */
+  const academia = product.academia ?? null;
 
   return (
     /* La tarjeta ENTERA es el enlace (pedido el 13-sep): el destino no lo abre
@@ -180,7 +187,7 @@ export function ProductCard({
 
         {product.tutor && compact ? (
           <p className="truncate text-xs text-[#666666]">
-            {tutorName}
+            {academia ? `${academia.name} · con ${tutorName}` : tutorName}
             {product.tutor.ratingAvg !== null
               ? ` · ★ ${product.tutor.ratingAvg.toFixed(1)}`
               : ""}
@@ -206,12 +213,35 @@ export function ProductCard({
                 `min-width:auto` le impide encoger, así que el `truncate` no
                 recortaba nada y un nombre largo empujaba a la estrella fuera
                 de la tarjeta. El subrayado del hover sigue el recorte. */}
-            <Link
-              href={`/tutores/${product.tutor.id}`}
-              className="relative z-10 min-w-0 truncate text-[13px] font-medium text-[#474747] hover:underline"
-            >
-              {tutorName}
-            </Link>
+            {academia ? (
+              /* L4 · «{Academia} · con {tutor}» en UNA línea con el mismo
+                 recorte: el `min-w-0` pasa al envoltorio (mismo motivo que
+                 N-12) y los dos enlaces van por encima del de la tarjeta
+                 (`relative z-10`). `/academias/<slug>` es pública: sin guarda,
+                 así que enlazarla a mano no choca con la regla de oro 13. */
+              <span className="relative z-10 min-w-0 truncate text-[13px] font-medium text-[#474747]">
+                <Link
+                  href={`/academias/${academia.slug}`}
+                  className="hover:underline"
+                >
+                  {academia.name}
+                </Link>
+                {" · con "}
+                <Link
+                  href={`/tutores/${product.tutor.id}`}
+                  className="hover:underline"
+                >
+                  {tutorName}
+                </Link>
+              </span>
+            ) : (
+              <Link
+                href={`/tutores/${product.tutor.id}`}
+                className="relative z-10 min-w-0 truncate text-[13px] font-medium text-[#474747] hover:underline"
+              >
+                {tutorName}
+              </Link>
+            )}
             {product.tutor.ratingAvg !== null ? (
               <span className="inline-flex shrink-0 items-center gap-0.5 text-[13px] text-[#666666]">
                 ·

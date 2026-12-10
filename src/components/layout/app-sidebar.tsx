@@ -1,6 +1,12 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
@@ -397,6 +403,45 @@ export const ACADEMIA_ITEMS: Item[] = [
 ];
 
 /**
+ * L4 · A4 · «Mis academias» en el menú de ALUMNO, solo si está activo en la
+ * lista de alguna academia (REQUERIMIENTOS RA-07/25). Mismo patrón que «Mi
+ * academia»: lo decide `(app)/layout.tsx` en servidor
+ * (`tengoAcademiasDeAlumno()` de `app/(app)/mis-academias/datos.ts`, dentro de
+ * su `Promise.all`) y lo baja por `MisAcademiasProvider`, porque este menú lo
+ * monta cada pantalla —y los `loading.tsx`, que no reciben props—. Sin el
+ * provider el contexto vale `false` y la entrada no sale: nunca un enlace a una
+ * pantalla vacía. Va justo después de «Mis reservas», su equivalente.
+ */
+const MIS_ACADEMIAS_ITEM: Item = {
+  href: "/mis-academias",
+  label: "Mis academias",
+  icon: Building2Icon,
+};
+
+const MisAcademiasContext = createContext(false);
+
+export function MisAcademiasProvider({
+  value,
+  children,
+}: {
+  value: boolean;
+  children: React.ReactNode;
+}) {
+  return (
+    <MisAcademiasContext.Provider value={value}>
+      {children}
+    </MisAcademiasContext.Provider>
+  );
+}
+
+function conMisAcademias(items: Item[]): Item[] {
+  const i = items.findIndex((it) => it.href === "/reservas");
+  return i < 0
+    ? [...items, MIS_ACADEMIAS_ITEM]
+    : [...items.slice(0, i + 1), MIS_ACADEMIAS_ITEM, ...items.slice(i + 1)];
+}
+
+/**
  * «Mi academia» en el menú de alumno y de tutor, SOLO para el dueño de una
  * academia no suspendida (REQUERIMIENTOS §5 «Acceso»). Quién lo es lo resuelve
  * `(app)/layout.tsx` en servidor (`mi_academia()`, dentro de su `Promise.all`)
@@ -555,10 +600,15 @@ export function AppSidebar({
   // tutor (su primer ítem es `/tutor`): el contexto lo pone `(app)/layout.tsx`
   // y vale para todo el área, también fuera de `/tutor`.
   const tutorDeAcademia = useTutorDeAcademia();
+  // L4 · «Mis academias», solo sobre el menú de ALUMNO (su primer ítem es
+  // `/app`). Por `href`, no por identidad del array (ver `panel-items.ts`).
+  const misAcademias = useContext(MisAcademiasContext);
   const delPanel =
     tutorDeAcademia && itemsDelPanel[0]?.href === "/tutor"
       ? sinLoDelIndependiente(itemsDelPanel)
-      : itemsDelPanel;
+      : misAcademias && itemsDelPanel[0]?.href === "/app"
+        ? conMisAcademias(itemsDelPanel)
+        : itemsDelPanel;
   const items =
     miAcademia && delPanel[0]?.href !== "/academia"
       ? [...delPanel, MI_ACADEMIA_ITEM]
