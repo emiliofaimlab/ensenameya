@@ -166,12 +166,12 @@ export default async function AcademyPage({
     data.products.filter((p) => p.visibility === "private").map((p) => p.id),
   );
   const privadas = privadasLeidas.filter((p) => idsPrivadasDeAprobados.has(p.id));
-  // El panel de reserva: las públicas y, para la lista, las privadas que se
-  // reservan (las `assigned` las pone la academia en su agenda, RA-24).
-  // Y fuera las que `create_booking_line` rechazaría (asignadas, o de pago sin
-  // acuerdo, RA-22/24): se ven como tarjeta, no se ofrecen en el panel.
+  // El panel de reserva: las públicas y, para la lista, las privadas (que ya
+  // llegan sin las `assigned`, RA-24). Y fuera las que `create_booking_line`
+  // rechazaría (públicas asignadas, o de pago sin acuerdo, RA-22/24): se ven
+  // como tarjeta, no se ofrecen en el panel.
   const noReservables = new Set(data.noReservables);
-  const reservables = [...products, ...privadas.filter((p) => !p.asignada)].filter(
+  const reservables = [...products, ...privadas].filter(
     (p) => !noReservables.has(p.id),
   );
   const politicas = tienePoliticas(academy.policiesUrl)

@@ -48,8 +48,6 @@ export type MiAcademia = {
 /** Oferta privada para la tarjeta: la de siempre + a qué academia pertenece. */
 export type OfertaPrivada = ProductCardData & {
   academyId: string;
-  /** RA-24 · `assigned` = la asigna la academia; el alumno no la reserva. */
-  asignada: boolean;
 };
 
 type Fallo = { message: string } | null;
@@ -111,12 +109,12 @@ export async function tengoAcademiasDeAlumno(): Promise<boolean> {
 }
 
 const PRIVADA_SELECT =
-  "id, tutor_id, academy_id, assignment_mode, title, outcome, pricing_model, price_amount, currency, session_duration_min, package_num_sessions, image_path, auto_accept_bookings, level, language, product_categories(categories(slug, name, icon)), academia:academies!products_academy_id_fkey(name, slug)" as const;
+  "id, tutor_id, academy_id, title, outcome, pricing_model, price_amount, currency, session_duration_min, package_num_sessions, image_path, auto_accept_bookings, level, language, product_categories(categories(slug, name, icon)), academia:academies!products_academy_id_fkey(name, slug)" as const;
 
 type PricingModel = Database["public"]["Enums"]["pricing_model"];
 
 /**
- * Las ofertas PRIVADAS vivas de esas academias, con su tutor. Sin academias no
+ * Las ofertas PRIVADAS vivas y RESERVABLES de esas academias, con su tutor. Sin academias no
  * hay viaje. Devuelve `[]` a quien no está en la lista: la RLS no le deja
  * leer ni una.
  *
@@ -139,6 +137,9 @@ export async function ofertasPrivadas(
     .eq("status", "active")
     // RG-01 · las clases nacidas de una grupal no son oferta.
     .is("group_template_id", null)
+    // RA-24 · las que asigna la academia no se ofrecen al alumno: no puede
+    // reservarlas, y quien tiene el horario lo ve en «Mis reservas».
+    .eq("assignment_mode", "booking")
     .order("price_amount", { ascending: true });
 
   if (error) {
@@ -195,7 +196,6 @@ export async function ofertasPrivadas(
       academia: f.academia ? { name: f.academia.name, slug: f.academia.slug } : null,
       tutor: porTutor.get(f.tutor_id) ?? null,
       academyId: f.academy_id!,
-      asignada: f.assignment_mode === "assigned",
     }));
 
   return { ofertas, error: null };
