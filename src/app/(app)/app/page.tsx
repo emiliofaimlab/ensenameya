@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import Link from "next/link";
 import { CompassIcon } from "lucide-react";
 
@@ -17,6 +18,7 @@ import { salaDeLaReserva } from "@/lib/room-window";
 import { BookingRow } from "@/components/booking-row";
 import { ReferralCard } from "@/components/referral/referral-card";
 import { SupportCard } from "@/components/support/support-card";
+import { InvitacionesAcademia } from "@/components/tutor/invitaciones-academia";
 import {
   PanelCard,
   PanelCardTitle,
@@ -38,11 +40,19 @@ type BookingStatus = Database["public"]["Enums"]["booking_status"];
 /** Reservas vivas que el alumno ve arriba (el Figma las mezcla en una lista). */
 const OPEN: BookingStatus[] = ["pending_acceptance", "confirmed", "in_progress"];
 
+/**
+ * L3 · RA-25 · …más las clases OBLIGATORIAS que la academia asignó y aún no se
+ * pagaron. Un `pending_payment` normal es un checkout abandonado y no se pinta;
+ * el obligatorio no caduca y, si no sale aquí, el alumno no tiene por dónde
+ * enterarse de que debe pagarlo. Mismo criterio que `/reservas`.
+ */
+const FILTRO_VIVAS = `status.in.(${OPEN.join(",")}),and(status.eq.pending_payment,mandatory.is.true)`;
+
 /** Solo con la reserva aceptada hay sala. `pending_acceptance` NO la tiene. */
 const ROOM_READY = new Set<BookingStatus>(["confirmed", "in_progress"]);
 
 /** Resumen del saludo. Se arma con lo que hay, para no prometer plurales falsos. */
-function summary(upcoming: number, awaiting: number): string {
+function summary(upcoming: number, awaiting: number, porPagar = 0): string {
   const parts: string[] = [];
   if (upcoming > 0) {
     parts.push(
@@ -54,8 +64,14 @@ function summary(upcoming: number, awaiting: number): string {
       `${awaiting} ${awaiting === 1 ? "esperando aceptación del tutor" : "esperando aceptación de los tutores"}`,
     );
   }
+  if (porPagar > 0) {
+    parts.push(
+      `${porPagar} ${porPagar === 1 ? "clase obligatoria por pagar" : "clases obligatorias por pagar"}`,
+    );
+  }
   if (parts.length === 0) return "Aquí verás tus próximas mentorías y tus reservas.";
-  return `Tienes ${parts.join(" y ")}.`;
+  const ultima = parts.pop();
+  return `Tienes ${parts.length ? `${parts.join(", ")} y ${ultima}` : ultima}.`;
 }
 
 /**
@@ -80,22 +96,31 @@ export default async function AppHome() {
   // `Promise.all` entero, o sea después de la más lenta de las sugerencias:
   // medido, arrancaban en el ms 709 de un render de 952 ms para tardar 86.
   // Metidas en su propia rama, corren en paralelo con todo lo demás.
-  const [{ data: profile }, { open, fichas }, sugerencias, misTutores, historial] =
+  const [
+    { data: profile },
+    { open, fichas, errorReservas },
+    sugerencias,
+    misTutores,
+    historial,
+  ] =
     await Promise.all([
     // El nombre sale del PERFIL, no de `user_metadata`: el metadata es un
     // espejo que se queda viejo si el perfil cambia después.
     supabase.from("profiles").select("full_name").eq("id", user.id).maybeSingle(),
     (async () => {
-      const { data: openRows } = await supabase
+      const { data: openRows, error: errorReservas } = await supabase
       .from("bookings")
       .select(
         // B-2 · las columnas de ventana viajan con la sesión: sin ellas
         // este panel no puede saber si la sala está abierta, y ofrecía
         // "Entrar a sala" para clases de dentro de semanas.
-        "id, status, products(title, tutor_id, pricing_model), sessions(id, start_at, end_at, status, access_opens_at, access_closes_at)",
+        // L3 · RA-25: `mandatory`, `needs_reassignment` y el nombre de la
+        // academia, con la FK NOMBRADA (regla de oro 10) — el mismo embed que
+        // `/reservas`. Una academia suspendida llega `null` («tu academia»).
+        "id, status, tutor_id, needs_reassignment, mandatory, academies!bookings_academy_id_fkey(name), products(title, tutor_id, pricing_model), sessions(id, start_at, end_at, status, access_opens_at, access_closes_at)",
       )
       .eq("student_id", user.id)
-      .in("status", OPEN)
+      .or(FILTRO_VIVAS)
       .order("created_at", { ascending: false })
       // ⚠️ el LÍMITE se aplica en Postgres, o sea sobre `created_at desc`: con
       // `.limit(6)` una clase de ahora mismo comprada hace un mes ni siquiera
@@ -117,9 +142,14 @@ export default async function AppHome() {
       // `historialDelAlumno`, que trae las suyas.
       const fichas = await tutorCards(
         supabase,
-        open.map((b) => b.products?.tutor_id),
+        open.map((b) => (b.needs_reassignment ? null : b.tutor_id)),
       );
-      return { open, fichas };
+      // Regla de oro 10 · el `error` SE MIRA: sin esto un fallo se pintaba como
+      // «Aún no tienes mentorías reservadas», que es una mentira creíble.
+      if (errorReservas) {
+        console.error("[app] reservas vivas:", errorReservas.message);
+      }
+      return { open, fichas, errorReservas };
     })(),
     // N-30 · va DENTRO del mismo `Promise.all` a propósito: resuelve sus
     // propias consultas (intereses, oferta y catálogo) y encadenarla después
@@ -153,7 +183,12 @@ export default async function AppHome() {
     id && fichas.get(id)?.displayName ? `/tutores/${id}` : undefined;
 
   const upcomingCount = open.filter((b) => ROOM_READY.has(b.status)).length;
-  const awaitingCount = open.length - upcomingCount;
+  const awaitingCount = open.filter(
+    (b) => b.status === "pending_acceptance",
+  ).length;
+  const porPagarCount = open.filter(
+    (b) => b.status === "pending_payment",
+  ).length;
   /**
    * ¿Ha pasado algo alguna vez en esta cuenta? Decide entre el estado vacío de
    * bienvenida y el panel de verdad.
@@ -163,7 +198,8 @@ export default async function AppHome() {
    * falso. `historial` cubre los tres estados terminales, así que ahora la
    * frase solo sale cuando de verdad no hay nada.
    */
-  const hasActivity = open.length > 0 || historial !== null;
+  const hasActivity =
+    Boolean(errorReservas) || open.length > 0 || historial !== null;
 
   return (
     <PanelShell>
@@ -174,9 +210,18 @@ export default async function AppHome() {
             : "Tu panel"}
         </h1>
         <p className="mt-1 text-[13px] text-[#6b6b6b]">
-          {summary(upcomingCount, awaitingCount)}
+          {errorReservas
+            ? "Aquí verás tus próximas mentorías y tus reservas."
+            : summary(upcomingCount, awaitingCount, porPagarCount)}
         </p>
       </div>
+
+      {/* L3 · invitaciones de academia para la cuenta que ya existía (alumno,
+          tutor o administrador). En su `Suspense`: consulta al renderizarse y
+          no retiene el panel. No pinta nada si no hay ninguna. */}
+      <Suspense fallback={null}>
+        <InvitacionesAcademia />
+      </Suspense>
 
       {!hasActivity ? (
         <PanelCard>
@@ -201,7 +246,12 @@ export default async function AppHome() {
             <PanelCardTitle className="text-[22px]">
               Próximas sesiones
             </PanelCardTitle>
-            {open.length === 0 ? (
+            {errorReservas ? (
+              <p className="mt-4 text-[13px] text-[#bf3333]">
+                No pudimos cargar tus reservas. Recarga la página; si vuelve a
+                fallar, escríbenos a soporte.
+              </p>
+            ) : open.length === 0 ? (
               // RV-11 · aquí solo se llega con reservas ya terminadas: sin una
               // salida, el alumno que acabó su mentoría se queda mirando una
               // frase gris en la pantalla que debería reengancharlo.
@@ -231,12 +281,33 @@ export default async function AppHome() {
                   // la sesión cuya sala esté abierta en vez de mirar solo la
                   // «próxima», que es la que esta lista usa para la fecha.
                   const sala = salaDeLaReserva(b.status, b.sessions);
+                  // L3 · RA-25: la clase que asignó la academia se paga desde
+                  // aquí, como en `/reservas` (no caduca).
+                  const pagarObligatoria =
+                    b.mandatory && b.status === "pending_payment";
+                  // El renglón de siempre, debajo de la línea de academia.
+                  const notaBase = ready
+                    ? "La sala abre 10 min antes"
+                    : b.status === "pending_acceptance"
+                      ? "Reembolso 100 % si no acepta en 24 h"
+                      : null;
                   return (
                     <BookingRow
                       key={b.id}
                       href={`/reservas/${b.id}`}
-                      tutor={nombreDelTutor(b.products?.tutor_id)}
-                      tutorHref={perfilDelTutor(b.products?.tutor_id)}
+                      // RA-17 · tras la baja del tutor, `tutor_id` sigue
+                      // apuntando a quien se fue hasta que la academia
+                      // reasigne: no se le nombra (lo explica la nota).
+                      tutor={
+                        b.needs_reassignment
+                          ? undefined
+                          : nombreDelTutor(b.tutor_id)
+                      }
+                      tutorHref={
+                        b.needs_reassignment
+                          ? undefined
+                          : perfilDelTutor(b.tutor_id)
+                      }
                       // M28 · la misma etiqueta que en `/reservas`.
                       title={
                         b.products?.pricing_model === "group"
@@ -250,9 +321,24 @@ export default async function AppHome() {
                       note={
                         // El botón de sala y este texto tienen que decir lo
                         // mismo. B-2 devolvió la ventana a 10 min (V-1).
-                        ready
-                          ? "La sala abre 10 min antes"
-                          : "Reembolso 100 % si no acepta en 24 h"
+                        b.needs_reassignment ? (
+                          <>
+                            <span className="block font-medium text-[#0063c4]">
+                              Tu academia está asignando un nuevo tutor
+                            </span>
+                            {notaBase}
+                          </>
+                        ) : b.mandatory ? (
+                          <>
+                            <span className="block font-medium text-[#0063c4]">
+                              Clase obligatoria ·{" "}
+                              {b.academies?.name ?? "tu academia"}
+                            </span>
+                            {notaBase}
+                          </>
+                        ) : (
+                          notaBase ?? undefined
+                        )
                       }
                       action={
                         // ⚠️ B-2 · `roomOpen(s)` ADEMÁS del estado. Antes solo
@@ -266,7 +352,14 @@ export default async function AppHome() {
                         //
                         // Con la ventana en 7 días casi no se notaba; con 10
                         // minutos sería un botón muerto casi siempre.
-                        sala ? (
+                        pagarObligatoria ? (
+                          <Button
+                            asChild
+                            className="h-[38px] rounded-[8px] px-4 text-[13px] font-semibold"
+                          >
+                            <Link href={`/reservas/${b.id}/pagar`}>Pagar</Link>
+                          </Button>
+                        ) : sala ? (
                           <Button
                             asChild
                             className="h-[38px] rounded-[8px] px-4 text-[13px] font-semibold"

@@ -6,7 +6,7 @@
 | **Base** | rama `dev` (última migración `20261202120000_referidos_manuales.sql`) |
 | **Manda** | `docs/REQUERIMIENTOS.md` (RA-01…RA-25, §3–§8) y `docs/PLAN-ACADEMIAS-Y-GRUPALES.md` §13. Este documento **no añade requisitos**: ordena lo que falta para cumplirlos |
 | **Origen** | Auditoría del 9-dic: 4 auditores y 4 escépticos, requisito por requisito, con `fichero:línea`. Plan: 6 agentes detallaron los lotes y un crítico los cruzó contra el .md. Las contradicciones entre ellos ya están resueltas aquí |
-| **Estado** | ✅ Aprobado el 9-dic. **Lote 1 terminado en `dev`** (sin commitear todavía): ver §8 |
+| **Estado** | ✅ Aprobado el 9-dic. **Lotes 1, 2 y 3 terminados en `dev`**: ver §8 |
 
 ## 0. Las tres reglas de este cierre
 
@@ -286,7 +286,7 @@ El §9 de `REQUERIMIENTOS.md`, tal cual: cuenta de empresa, varios administrador
 
 ## 8. Ejecución
 
-### Lote 1 · 9-dic-2026 · ✅ en `dev`
+### Lote 1 · 9-dic-2026 · ✅ en `dev` (commit `dc55c9a`)
 
 **Migraciones aplicadas a dev y registradas en `schema_migrations`:**
 - `20261209160000` · la puerta y las lecturas del portal;
@@ -318,3 +318,57 @@ El §9 de `REQUERIMIENTOS.md`, tal cual: cuenta de empresa, varios administrador
 | En «Ver como», el esqueleto de carga pinta el menú sin `?a=` | Menor; L7 |
 | Invitar 200 alumnos de una vez puede pasar el tope de 60 s del handler: hay que medirlo | L7 |
 | No se probó de punta a punta con el login real de un owner: solo con «Ver como» y los checks | L7 (cuentas sembradas) |
+
+### Lote 2 · 9-dic-2026 · ✅ en `dev`
+
+**Migraciones aplicadas a dev y registradas:**
+- `20261209170000` · horarios y días libres;
+- `20261209170100` · ofertas, chat y tablas hijas de `products`;
+- `20261209170200` · reasignar, reagendar y cancelar (dinero);
+- `20261209170300` · ingresos y cuentas del owner;
+- `20261209170400` · la baja retira lo pendiente;
+- `20261209170500` · las lecturas que pidieron las pantallas.
+
+**Pantallas:**
+- Portal: `/academia/horarios`, `/academia/ofertas`, `/academia/reservas`, `/academia/chat` y `/academia/ingresos`.
+- Tutor de academia: agenda y paso 4 del onboarding en solo lectura, con «Pedir día libre».
+- Aviso RA-19 en el chat.
+- Correos NTF-45 a NTF-47; NTF-48 ahora apunta a `/academia/reservas`.
+
+**Verificado:** QA en `docs/QA-LANZAMIENTO.md` §2.7. Typecheck, lint, todos los `check:*` y build pasan, y las pantallas se revisaron en el navegador.
+
+**Pendientes:**
+
+| Pendiente | Lote |
+| :-- | :-- |
+| Reagendar una reserva reasignada ofrece los huecos del tutor **original** del producto (`get_available_slots` mira `products.tutor_id`) | L3 (lo decide el modelo de agenda) |
+| «Reasignar» en «Ver como»: confirmar que el admin de EY pasa la puerta en la pantalla, o esconder el botón | L7 |
+| Comprobar en el build que el tutor independiente edita su agenda igual que antes | L7 (o al iniciar L3) |
+| Recorrido de reasignar y reagendar desde la pantalla, con una reserva real | L7 (cuentas sembradas) |
+| En dev, MX exige «sucursal» (`payout_country_rules.requires_branch = true`) aunque la CLABE la lleva dentro. Viene de antes y bloquea a cualquier tutor mexicano | Revisar dev y prod aparte |
+| Invitar 200 alumnos y el tope de 60 s | L7 |
+
+### Lote 3 · 9-dic-2026 · ✅ en `dev`
+
+**Migraciones aplicadas a dev y registradas:**
+- `20261209180000` · agenda asignada. `create_booking_line` cambia de firma con drop + create, y sus tres llamantes siguen pasando el invariante. También `confirm_payment` (un cobro fallido no cancela una asignada), `notify_*` (D-8) y `proponer_reagenda` (reasignada → agenda del tutor nuevo).
+- `20261209180100` · el tutor de academia: RA-04, sin NTF-03 en la baja, invitación con una cuenta existente, `mi_academia_de_tutor`.
+- `20261209180200` · el nombre de la academia en NTF-49 y NTF-50.
+
+**Pantallas:**
+- «Horario asignado» en `/academia/alumnos/[id]`: asignar con previsualización, asistencia, mover y cancelar.
+- Panel del tutor de academia: aviso, menú recortado **en todo `(app)`**, crear y editar mentorías cerrados, verificación con solo la identidad, aceptar invitaciones.
+- Alumno: «Clase obligatoria · {Academia}» con «Pagar» en `/reservas` y `/app`, y una asignada no caduca en el checkout.
+- `<Reagendar>` pide `huecos_de_la_sesion`.
+- Correos NTF-49 y NTF-50, y la bienvenida NTF-25 de academia.
+
+**Verificado:** QA en `docs/QA-LANZAMIENTO.md` §2.8. Typecheck, lint, los 23 `check:*` y el build pasan.
+
+**Pendientes:**
+
+| Pendiente | Lote |
+| :-- | :-- |
+| Ver en pantalla el lado del alumno y el del tutor de academia (hace falta iniciar sesión con esas cuentas) | L7 o ahora, con sesión |
+| ¿NTF-50 también al tutor? ¿Reembolso parcial al cancelar sesiones sueltas de una asignación pagada? Hoy solo se deja cancelarla entera | Emilio |
+| Un tutor reinvitado y reaprobado no recibe el segundo NTF-03 «aprobado» (la clave de idempotencia es de por vida) | Emilio |
+| `src/app/(app)/tutor/layout.tsx` quedó vacío (solo devuelve `children`): borrarlo | limpieza |

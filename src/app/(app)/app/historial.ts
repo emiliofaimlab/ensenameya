@@ -91,7 +91,8 @@ export async function historialDelAlumno(
   const { data, error } = await supabase
     .from("bookings")
     .select(
-      "id, status, total_amount, currency, products(title, tutor_id), sessions(start_at), reviews(rating)",
+      // L3 · RA-17: `needs_reassignment` para no nombrar al tutor que se fue.
+      "id, status, tutor_id, needs_reassignment, total_amount, currency, products(title, tutor_id), sessions(start_at), reviews(rating)",
     )
     .eq("student_id", studentId)
     .in("status", CERRADAS)
@@ -118,12 +119,14 @@ export async function historialDelAlumno(
   // desde su propio panel.
   const fichas = await tutorCards(
     supabase,
-    filas.map((b) => b.products?.tutor_id),
+    filas.map((b) => (b.needs_reassignment ? null : b.tutor_id)),
   );
 
   return {
     reservas: filas.map((b) => {
-      const tutorId = b.products?.tutor_id;
+      // RA-17 · como en `/reservas`: tras la baja del tutor, `tutor_id` sigue
+      // apuntando a quien se fue hasta que la academia reasigne. No se nombra.
+      const tutorId = b.needs_reassignment ? null : b.tutor_id;
       return {
         id: b.id,
         titulo: b.products?.title ?? "Mentoría",

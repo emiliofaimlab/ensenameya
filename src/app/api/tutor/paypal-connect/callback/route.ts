@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { canjearCodigoPaypal } from "@/lib/payments/paypal-provider";
+import { COOKIE_VUELTA_PAYPAL, vueltaDePaypal } from "@/lib/payments/paypal-vuelta";
 import { siteUrl } from "@/lib/stripe";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
@@ -25,10 +26,27 @@ export async function GET(req: Request) {
   const url = new URL(req.url);
   const code = url.searchParams.get("code");
   const state = url.searchParams.get("state");
-  const destino = `${siteUrl(new URL(req.url).origin)}/tutor/payouts`;
+  // L2 · RA-11: la vuelta ya no es siempre `/tutor/payouts`. El administrador
+  // de una academia conecta desde `/academia/ingresos`. La pone la ida en una
+  // cookie y se VUELVE a validar contra la lista cerrada: nada que no esté en
+  // `VUELTAS_DE_PAYPAL` llega a un `redirect`.
+  const cookieVuelta = req.headers
+    .get("cookie")
+    ?.match(new RegExp(`${COOKIE_VUELTA_PAYPAL}=([^;]+)`))?.[1];
+  let vuelta: string | null = null;
+  try {
+    vuelta = cookieVuelta ? decodeURIComponent(cookieVuelta) : null;
+  } catch {
+    // Una cookie mal codificada no tumba la vuelta: se va a la de siempre.
+  }
+  const destino = `${siteUrl(new URL(req.url).origin)}${vueltaDePaypal(vuelta)}`;
 
-  const volver = (params: Record<string, string>) =>
-    NextResponse.redirect(`${destino}?${new URLSearchParams(params)}`);
+  const volver = (params: Record<string, string>) => {
+    const res = NextResponse.redirect(`${destino}?${new URLSearchParams(params)}`);
+    // Un solo viaje: la siguiente conexión la vuelve a poner la ida.
+    res.cookies.set(COOKIE_VUELTA_PAYPAL, "", { maxAge: 0, path: "/" });
+    return res;
+  };
 
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();

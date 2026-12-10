@@ -94,7 +94,7 @@ export default async function ConfirmationPage({
       // 45,00 US$» a quien canjeó una mentoría gratis y NO pagó nada. Visto en
       // la preview el 12-sep. El importe es el de la reserva; lo que cambia es
       // quién lo puso.
-      "id, status, product_id, total_amount, currency, products(title, tutor_id, requirements, pricing_model, capacity), sessions(id, status, start_at, end_at, access_opens_at, access_closes_at, session_ref), payments(credit_amount)",
+      "id, status, tutor_id, product_id, total_amount, currency, products(title, tutor_id, requirements, pricing_model, capacity), sessions(id, status, start_at, end_at, access_opens_at, access_closes_at, session_ref), payments(credit_amount)",
     )
     .eq("id", id)
     .maybeSingle();
@@ -130,7 +130,7 @@ export default async function ConfirmationPage({
   // En grupal, los cupos van en la misma tanda: «3 de 3 inscritos» cuenta
   // también los pagos en curso, el mismo número que enseña la ficha.
   const [names, codigoRef, cupos] = await Promise.all([
-    tutorNames(supabase, [booking.products?.tutor_id]),
+    tutorNames(supabase, [booking.tutor_id]),
     codigoParaCompartir(supabase, user.id),
     grupal
       ? supabase
@@ -149,7 +149,7 @@ export default async function ConfirmationPage({
           capacity: cupos.data.capacity,
         }
       : null;
-  const tutor = names.get(booking.products?.tutor_id ?? "");
+  const tutor = names.get(booking.tutor_id ?? "");
   // Una fecha que el tutor canceló no es una fecha de la clase: aquí solo las
   // vivas (el detalle de la reserva explica las canceladas).
   const sessions = [...(booking.sessions ?? [])]

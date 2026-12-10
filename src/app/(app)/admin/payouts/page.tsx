@@ -5,6 +5,7 @@ import { formatMoney } from "@/lib/catalog/format";
 import { nombrePais, PAYOUT_BADGE } from "@/lib/payouts";
 import {
   datosDeCobroDeVarios,
+  motivoDeVeto,
   rielDePayout,
   rielSirveParaEsteTutor,
   type DatosDeCobro,
@@ -128,6 +129,8 @@ type FilaPayout = {
   provider_payout_id: string | null;
   provider_metadata: Json | null;
   payee_country: string | null;
+  /** L2 · no nulo = orden de academia (RA-11): lleva los vetos de D-5. */
+  academy_id: string | null;
   scheduled_for: string | null;
   paid_at: string | null;
   failed_at: string | null;
@@ -289,6 +292,10 @@ function rielDe(
     // no existe: no queda ningún riel esperando a nadie de fuera.
     if (!r.puedePagar()) continue;
     if (r.ataduraDeBalance && r.clave !== fila.funding_provider) continue;
+    // D-5 · el MISMO veto que aplica el job (`eligeRiel`): una orden de academia
+    // no sale por Stripe. Sin esta línea la cola enseñaría «stripe» y el job
+    // pagaría por otro riel, que es la discrepancia de la que avisa arriba.
+    if (motivoDeVeto(r.clave, { academia: fila.academy_id !== null })) continue;
     // 🔴 Y LA CUARTA CONDICIÓN, que faltaba aquí y en `payoutProviderFor`: que
     // este tutor le haya dado a ESE riel lo que necesita. Sin ella la cola
     // pintaba «paypal» para una venezolana que había registrado Zinli — y el
@@ -479,7 +486,7 @@ export default async function AdminPayoutsPage({
     supabase
     .from("payouts")
     .select(
-      "id, tutor_id, status, currency, amount, provider, funding_provider, provider_payout_id, provider_metadata, payee_country, scheduled_for, paid_at, failed_at, failure_reason, created_at, profiles!payouts_tutor_id_fkey(full_name)",
+      "id, tutor_id, status, currency, amount, provider, funding_provider, provider_payout_id, provider_metadata, payee_country, academy_id, scheduled_for, paid_at, failed_at, failure_reason, created_at, profiles!payouts_tutor_id_fkey(full_name)",
     )
     .order("created_at", { ascending: false })
     .limit(TECHO + 1), // pide una de más → sabe si se ha quedado corto

@@ -148,7 +148,10 @@ export default async function ReservasPage() {
         // «Entrar a sala» aquí también — hasta hoy solo lo tenía el panel, así
         // que desde la lista había que entrar al detalle para llegar a la clase.
         // Ver `salaDeLaReserva`.
-        "id, status, total_amount, currency, products(title, tutor_id, pricing_model), sessions(id, start_at, end_at, status, access_opens_at, access_closes_at)",
+        // L3 · RA-25: `mandatory` y el nombre de la academia. La FK se NOMBRA
+        // (regla de oro 10); `academies` solo deja leer las activas, así que
+        // una suspendida llega `null` y la fila dice «tu academia».
+        "id, status, tutor_id, needs_reassignment, total_amount, currency, mandatory, academies!bookings_academy_id_fkey(name), products(title, tutor_id, pricing_model), sessions(id, start_at, end_at, status, access_opens_at, access_closes_at)",
       )
       .eq("student_id", user.id)
       .order("created_at", { ascending: false }),
@@ -239,7 +242,7 @@ export default async function ReservasPage() {
   // `tutors_public`), que sí tiene política pública para los aprobados —
   // `profiles` es own-only y devolvería vacío.
   const names = await tutorNames(supabase, [
-    ...bookings.map((b) => b.products?.tutor_id),
+    ...bookings.map((b) => b.tutor_id),
     ...[...productos.values()].map((p) => p.tutor_id),
   ]);
 
@@ -352,12 +355,18 @@ export default async function ReservasPage() {
     // Sin la segunda mitad el botón saldría para una clase de dentro de tres
     // semanas y el servidor la rechazaría.
     const sala = salaDeLaReserva(b.status, b.sessions);
+    // L3 · RA-25: una clase que asignó la academia se paga desde aquí (no
+    // caduca, así que esperando en el detalle se quedaría sin pagar).
+    const pagarObligatoria = b.mandatory && b.status === "pending_payment";
     return (
       <BookingRow
         key={b.id}
         href={`/reservas/${b.id}`}
-        tutor={names.get(b.products?.tutor_id ?? "")}
-        tutorHref={perfilDelTutor(b.products?.tutor_id)}
+        // RA-17 · tras la baja del tutor, `bookings.tutor_id` sigue apuntando
+        // a quien se fue hasta que la academia reasigne: no se le nombra
+        // (la línea «con …» desaparece y la nota lo explica).
+        tutor={b.needs_reassignment ? undefined : names.get(b.tutor_id ?? "")}
+        tutorHref={b.needs_reassignment ? undefined : perfilDelTutor(b.tutor_id)}
         title={
           b.products?.pricing_model === "group"
             ? `${b.products.title} · Grupal`
@@ -367,9 +376,34 @@ export default async function ReservasPage() {
         timeZone={tz}
         formato={formato}
         status={BOOKING_STATUS_LABEL[b.status]}
-        note={<PrecioEnLinea amountMinor={b.total_amount} currency={b.currency} />}
+        note={
+          b.needs_reassignment ? (
+            <>
+              <span className="block font-medium text-[#0063c4]">
+                Tu academia está asignando un nuevo tutor
+              </span>
+              <PrecioEnLinea amountMinor={b.total_amount} currency={b.currency} />
+            </>
+          ) : b.mandatory ? (
+            <>
+              <span className="block font-medium text-[#0063c4]">
+                Clase obligatoria · {b.academies?.name ?? "tu academia"}
+              </span>
+              <PrecioEnLinea amountMinor={b.total_amount} currency={b.currency} />
+            </>
+          ) : (
+            <PrecioEnLinea amountMinor={b.total_amount} currency={b.currency} />
+          )
+        }
         action={
-          sala ? (
+          pagarObligatoria ? (
+            <Button
+              asChild
+              className="h-[38px] rounded-[8px] px-4 text-[13px] font-semibold"
+            >
+              <Link href={`/reservas/${b.id}/pagar`}>Pagar</Link>
+            </Button>
+          ) : sala ? (
             <Button
               asChild
               className="h-[38px] rounded-[8px] px-4 text-[13px] font-semibold"

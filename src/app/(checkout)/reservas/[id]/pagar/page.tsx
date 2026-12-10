@@ -67,7 +67,8 @@ export default async function PagarReservaPage({
   const { data: booking } = await supabase
     .from("bookings")
     .select(
-      "id, status, student_id, product_id, total_amount, currency, num_sessions, session_duration_min, payer_country, products(title, tutor_id, auto_accept_bookings), sessions(id, start_at, session_ref)",
+      // L3 · `mandatory` + academia (RA-25): la FK se nombra (regla de oro 10).
+      "id, status, student_id, tutor_id, product_id, total_amount, currency, num_sessions, session_duration_min, payer_country, mandatory, academies!bookings_academy_id_fkey(name), products(title, auto_accept_bookings), sessions(id, start_at, session_ref)",
     )
     .eq("id", id)
     .maybeSingle();
@@ -93,15 +94,23 @@ export default async function PagarReservaPage({
    */
   const { paypal } = await metodosDeCheckout(booking.payer_country);
 
-  const fichas = await tutorCards(supabase, [booking.products?.tutor_id]);
-  const ficha = fichas.get(booking.products?.tutor_id ?? "");
+  // L2 · el tutor de la RESERVA, no el del producto: una academia puede
+  // reasignarla (RA-15) y `products.tutor_id` seguiría nombrando al anterior.
+  const fichas = await tutorCards(supabase, [booking.tutor_id]);
+  const ficha = fichas.get(booking.tutor_id ?? "");
   const tutor = ficha?.displayName ?? undefined;
   const sessions = [...(booking.sessions ?? [])].sort((a, b) =>
     a.start_at.localeCompare(b.start_at),
   );
   // Clasificados fase 1 · ver `tienePropuestaViva`: pagar una propuesta del
   // tutor confirma al instante aunque la oferta sea de aceptación manual.
+  // L3 · una asignada de la academia pasa a `confirmed` al pagar aunque la
+  // oferta no auto-acepte (`confirm_payment`, 20261209180000): no hay tutor que
+  // acepte. Lo mismo que se cuenta aquí.
+  const obligatoria = booking.mandatory;
+  const academiaNombre = booking.academies?.name ?? null;
   const aceptaSola =
+    obligatoria ||
     Boolean(booking.products?.auto_accept_bookings) ||
     (sessions.length === 1 && booking.product_id
       ? await tienePropuestaViva(supabase, {
@@ -127,8 +136,12 @@ export default async function PagarReservaPage({
           Confirmar pago
         </h1>
         <p className="mt-1 text-[13px] text-[#6b6b6b]">
-          Tu horario sigue reservado, pero el pago quedó a medias. La reserva se
-          libera sola si no se completa.
+          {/* L3 · una asignada no caduca (`expire_stale_bookings` la excluye):
+              «se libera sola» sería mentira, y el checkout no pinta contador
+              (`retencionHasta` llega en null para ella). */}
+          {obligatoria
+            ? `Clase obligatoria · ${academiaNombre ?? "tu academia"}. ${academiaNombre ?? "Tu academia"} te asignó estos horarios; solo falta el pago.`
+            : "Tu horario sigue reservado, pero el pago quedó a medias. La reserva se libera sola si no se completa."}
         </p>
       </div>
 
@@ -200,10 +213,21 @@ export default async function PagarReservaPage({
               y el sesgo iba en la dirección que vende. El texto es ahora el mismo
               componente en las dos, con los números saliendo de `lib/policy.ts`
               —o sea de lo que aplica `cancel_booking`— y no escritos a mano. */}
-          <PaymentPolicy
-            aceptaSola={aceptaSola}
-            className="mt-3.5 border-t border-[#e0e0e0] pt-3.5"
-          />
+          {/* L3 · RA-24: los plazos de RN-37 no son del alumno en una clase
+              obligatoria (no la cancela; la excepción D-2 se la cuenta su
+              detalle). Prometerlos aquí sería vender una baja que no existe. */}
+          {obligatoria ? (
+            <p className="mt-3.5 border-t border-[#e0e0e0] pt-3.5 text-[11px] leading-relaxed text-[#6b6b6b]">
+              Al pagar, tus sesiones quedan confirmadas. Esta clase la asigna{" "}
+              {academiaNombre ?? "tu academia"}: para cambiar o cancelar un
+              horario, habla con tu academia.
+            </p>
+          ) : (
+            <PaymentPolicy
+              aceptaSola={aceptaSola}
+              className="mt-3.5 border-t border-[#e0e0e0] pt-3.5"
+            />
+          )}
         </PanelCard>
 
         <PanelCard>

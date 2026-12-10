@@ -32,7 +32,7 @@ export default async function ReviewPage({
     supabase
       .from("bookings")
       .select(
-        "id, status, products(title, tutor_id), sessions(start_at, end_at, status), reviews(rating, comment, author_display)",
+        "id, status, tutor_id, products(title, tutor_id), sessions(start_at, end_at, status), reviews(rating, comment, author_display)",
       )
       .eq("id", id)
       .maybeSingle(),
@@ -51,8 +51,8 @@ export default async function ReviewPage({
     redirect(`/reservas/${id}`);
   }
 
-  const names = await tutorNames(supabase, [booking.products?.tutor_id]);
-  const tutor = names.get(booking.products?.tutor_id ?? "") ?? "tu tutor";
+  const names = await tutorNames(supabase, [booking.tutor_id]);
+  const tutor = names.get(booking.tutor_id ?? "") ?? "tu tutor";
   const lastSession = [...(booking.sessions ?? [])]
     .filter((s) => s.status === "completed")
     .sort((a, b) => b.start_at.localeCompare(a.start_at))[0];

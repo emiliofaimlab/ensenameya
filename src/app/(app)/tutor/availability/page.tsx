@@ -1,19 +1,20 @@
 import Link from "next/link";
+import { InfoIcon } from "lucide-react";
 
 import { requireTutorProfile } from "@/lib/auth/tutor";
 import { getFormatoHora, getUserTimezone } from "@/lib/auth/server";
 import { createClient } from "@/lib/supabase/server";
 import { buildUsedBy, horasSemana } from "@/lib/availability";
 import { opcionesDeHora, type FormatoHora } from "@/lib/hora";
-import { cn } from "@/lib/utils";
-import { PanelCard, PanelCardTitle } from "@/components/layout/panel-shell";
+import { PanelCard } from "@/components/layout/panel-shell";
 import { TutorShell } from "@/components/layout/tutor-shell";
 import { AvailabilityManager } from "./availability-manager";
 import { ExceptionsManager } from "./exceptions-manager";
+import { CalendarioDelMes } from "./calendario-del-mes";
+import { PedirDiaLibre } from "./pedir-dia-libre";
+import { academiaDelTutor } from "./academia-del-tutor";
 
 export const metadata = { title: "Mi disponibilidad · Enséñame Ya" };
-
-const WEEKDAY_HEAD = ["L", "M", "M", "J", "V", "S", "D"];
 
 /**
  * §3.1 (paquete v2) · «America/Bogotá (GMT−5) · ahora son las 14:32».
@@ -72,6 +73,7 @@ export default async function TutorAvailabilityPage() {
     { data: links },
     tz,
     formato,
+    deAcademia,
   ] = await Promise.all([
     supabase
       .from("availability_rules")
@@ -108,6 +110,9 @@ export default async function TutorAvailabilityPage() {
     // la misma rama: es una lectura de cookie, encadenarla sería gratis y
     // aun así sumaría un peldaño a la cascada.
     getFormatoHora(),
+    // L2 · RA-14 · si su agenda la pone una academia, todo en solo lectura y
+    // «Pedir día libre». Va en la misma rama: no es un peldaño más.
+    academiaDelTutor(userId),
   ]);
 
   // rule_id → títulos de las mentorías que la usan. El paso 4 del asistente
@@ -120,30 +125,8 @@ export default async function TutorAvailabilityPage() {
   const abre = horasSemana(rules ?? []) || "0 h";
   const reloj = relojDeLaZona(tz, formato);
 
-  // Calendario del mes ACTUAL: azul = weekday con regla activa; ámbar = fecha
-  // con excepción. Server-render puro: pinta el estado, no navega meses.
-  const activeWeekdays = new Set(
-    (rules ?? []).filter((r) => r.is_active).map((r) => r.weekday),
-  );
-  const exceptionDates = new Set((exceptions ?? []).map((x) => x.date));
-
-  const now = new Date();
-  const monthLabel = now.toLocaleDateString("es", {
-    month: "long",
-    year: "numeric",
-  });
-  const first = new Date(now.getFullYear(), now.getMonth(), 1);
-  const offset = (first.getDay() + 6) % 7; // rejilla que empieza en lunes
-  const total = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
-  const cells: (Date | null)[] = [
-    ...Array.from({ length: offset }, () => null),
-    ...Array.from(
-      { length: total },
-      (_, i) => new Date(now.getFullYear(), now.getMonth(), i + 1),
-    ),
-  ];
-  const iso = (d: Date) =>
-    `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  // L2 · RA-14 · la agenda del tutor de academia la escribe la academia.
+  const soloLectura = deAcademia !== null;
 
   return (
     <TutorShell
@@ -178,6 +161,34 @@ export default async function TutorAvailabilityPage() {
         </>
       }
     >
+      {deAcademia ? (
+        // El aviso azul de la casa (`AcademiaShell`, `admin/tiers`): sin
+        // estilos propios.
+        <div className="flex gap-3 rounded-[16px] border border-[#b2d9ff] bg-[#e5f2ff] p-5">
+          <InfoIcon className="mt-0.5 size-5 shrink-0 text-brand" aria-hidden />
+          {deAcademia.activo ? (
+            <p className="text-[12.5px] text-[#405980]">
+              <strong className="font-semibold">
+                Tus horarios los pone {deAcademia.academia}.
+              </strong>{" "}
+              Aquí los ves tal como los ven tus alumnos. Si necesitas un día
+              libre o un bloqueo, pídeselo desde «Días libres»: cuando lo
+              acepte, aparece en tu agenda.
+            </p>
+          ) : (
+            // Baja (RA-17) o rechazo: conserva `academy_id`, así que sigue en
+            // solo lectura, pero `tutor_pedir_dia_libre` ya no le admite nada.
+            <p className="text-[12.5px] text-[#405980]">
+              <strong className="font-semibold">
+                Ya no perteneces a {deAcademia.academia}.
+              </strong>{" "}
+              Aquí ves los horarios que tenías, solo para consulta. Si crees
+              que es un error, escríbenos a soporte.
+            </p>
+          )}
+        </div>
+      ) : null}
+
       {approvalStatus !== "approved" ? (
         <PanelCard>
           <p className="text-[13px] text-[#6b6b6b]">
@@ -199,52 +210,22 @@ export default async function TutorAvailabilityPage() {
             userId={userId}
             rules={rules ?? []}
             usedBy={usedBy}
+            soloLectura={soloLectura}
+            vacio={
+              soloLectura
+                ? `Todavía no tienes horarios: los pone ${deAcademia?.academia}.`
+                : undefined
+            }
           />
         </PanelCard>
 
         <div className="flex flex-col gap-5">
-          <PanelCard id="calendario" className="scroll-mt-24">
-            <PanelCardTitle className="first-letter:uppercase">
-              Calendario · {monthLabel}
-            </PanelCardTitle>
-            <div className="mt-4 grid grid-cols-7 gap-1.5 text-center">
-              {WEEKDAY_HEAD.map((d, i) => (
-                <span key={i} className="text-xs text-[#6b6b6b]">
-                  {d}
-                </span>
-              ))}
-              {cells.map((d, i) => {
-                if (!d) return <span key={`x${i}`} />;
-                const hasRule = activeWeekdays.has(d.getDay());
-                const hasExc = exceptionDates.has(iso(d));
-                return (
-                  <span
-                    key={iso(d)}
-                    className={cn(
-                      "grid h-9 place-items-center rounded-[8px] border border-[#e0e0e0] text-xs font-medium",
-                      hasExc
-                        ? "bg-[#faedcc] text-[#a67314]"
-                        : hasRule
-                          ? "bg-[#dbedff] text-brand"
-                          : "bg-card text-[#595959]",
-                    )}
-                  >
-                    {d.getDate()}
-                  </span>
-                );
-              })}
-            </div>
-            <div className="mt-4 flex gap-4 text-xs text-[#6b6b6b]">
-              <span className="flex items-center gap-1.5">
-                <span className="size-2 rounded-full bg-brand" />
-                Disponible
-              </span>
-              <span className="flex items-center gap-1.5">
-                <span className="size-2 rounded-full bg-[#a67314]" />
-                Excepción
-              </span>
-            </div>
-          </PanelCard>
+          <CalendarioDelMes
+            id="calendario"
+            className="scroll-mt-24"
+            rules={rules ?? []}
+            exceptions={exceptions ?? []}
+          />
 
           <PanelCard id="excepciones" className="scroll-mt-24">
             {/* §3.4 · «Excepciones» (el nombre del subnivel del menú), lista
@@ -254,8 +235,24 @@ export default async function TutorAvailabilityPage() {
               titulo="Excepciones"
               userId={userId}
               exceptions={exceptions ?? []}
+              soloLectura={soloLectura}
+              vacio={soloLectura ? "Sin bloqueos ni horas extra." : undefined}
             />
           </PanelCard>
+
+          {deAcademia?.activo ? (
+            <PanelCard id="dias-libres" className="scroll-mt-24">
+              {deAcademia.errorPeticiones ? (
+                <p className="mb-3 text-[13px] text-[#bf3333]">
+                  No pudimos cargar tus peticiones. Recarga la página.
+                </p>
+              ) : null}
+              <PedirDiaLibre
+                academia={deAcademia.academia}
+                peticiones={deAcademia.peticiones}
+              />
+            </PanelCard>
+          ) : null}
         </div>
       </div>
     </TutorShell>

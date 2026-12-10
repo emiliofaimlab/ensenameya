@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 
 import { requireUser } from "@/lib/auth/server";
 import { tutorSidebarBadges } from "@/lib/tutor/sidebar-badges";
+import { miAcademiaDeTutor } from "@/lib/tutor/mi-academia";
 import { storageUrl } from "@/lib/catalog/format";
 import { createClient } from "@/lib/supabase/server";
 import { parseSocials } from "@/lib/socials";
@@ -83,6 +84,7 @@ export default async function VerificationPage() {
     { data: prof },
     { data: cats },
     { data: myCats },
+    academia,
   ] = await Promise.all([
       // §6.2 · `review_notes` es el MOTIVO que escribió el admin al rechazar
       // (`review_document`, US-1101). Se lee aquí porque hasta ahora no salía
@@ -108,6 +110,11 @@ export default async function VerificationPage() {
       // EY-226 · titular y categorías, editables tras el asistente.
       supabase.from("categories").select("id, name").order("sort_order"),
       supabase.from("tutor_categories").select("category_id").eq("tutor_id", user.id),
+      // L3 · RA-04 · el tutor de academia solo entrega la identidad. Memoizada
+      // (el layout de `/tutor` ya la pidió). LANZA (regla 10): con el
+      // expediente completo, `guardar` le exigiría un portafolio que no tiene
+      // y se quedaría bloqueado sin saber por qué.
+      miAcademiaDeTutor(),
     ]);
 
   const docsByType: Record<string, DocState> = Object.fromEntries(
@@ -223,6 +230,7 @@ export default async function VerificationPage() {
         hasAvatar={!!tp.avatar_path}
         hasBio={!!tp.bio?.trim()}
         productCount={productCount ?? 0}
+        soloIdentidad={Boolean(academia)}
         perfil={
           <div className="flex flex-col gap-5">
             <TutorProfileFields

@@ -27,8 +27,16 @@ import { Button } from "@/components/ui/button";
 export function PaypalConectar({
   conectada,
   compacto = false,
+  vuelta,
 }: {
   conectada: boolean;
+  /**
+   * L2 · RA-11 · a qué pantalla vuelve PayPal. Sin pasarlo, `/tutor/payouts`
+   * como siempre. El administrador de una academia pasa `/academia/ingresos`.
+   * El servidor lo valida contra una lista cerrada (`lib/payments/paypal-vuelta`):
+   * aquí solo se transporta.
+   */
+  vuelta?: string;
   /**
    * En la lista de métodos la tarjeta ya explica qué es PayPal y en qué moneda
    * se cobra, así que aquí sobra el recuadro con su párrafo: se queda el botón,
@@ -41,13 +49,16 @@ export function PaypalConectar({
   async function conectar() {
     setCargando(true);
     try {
-      const res = await fetch("/api/tutor/paypal-connect", { method: "POST" });
+      const ida = vuelta
+        ? `/api/tutor/paypal-connect?vuelta=${encodeURIComponent(vuelta)}`
+        : "/api/tutor/paypal-connect";
+      const res = await fetch(ida, { method: "POST" });
       const datos = (await res.json()) as { url?: string; error?: string };
       if (!res.ok || !datos.url) {
         toast.error(datos.error ?? "No se pudo abrir PayPal");
         return;
       }
-      // Misma pestaña: PayPal vuelve a /tutor/payouts al terminar, y una
+      // Misma pestaña: PayPal vuelve a la pantalla de origen al terminar, y una
       // pestaña nueva dejaría esta mintiendo hasta que se recargue.
       window.location.href = datos.url;
     } catch {

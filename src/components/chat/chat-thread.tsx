@@ -41,6 +41,7 @@ import { ReportConversation } from "./report-conversation";
 import { ProponerClase, TarjetaDePropuesta } from "./propuesta-de-clase";
 import type { CounterpartRole } from "./types";
 import { markConversationRead, useOpenThread } from "./unread";
+import { useAcademiaQueLee } from "./academia-que-lee";
 
 export type { ChatMessage } from "@/lib/chat/messages";
 
@@ -803,6 +804,10 @@ export function ChatThread({
 
   const listo = conversationId !== null;
 
+  // RA-19 · si el tutor del hilo es de una academia, la academia puede leerlo.
+  // Se dice a los DOS lados y fijo, no en un tooltip (ver `academia-que-lee`).
+  const academiaQueLee = useAcademiaQueLee(conversationId);
+
   return (
     <div className={cn("flex flex-col gap-3", fill && "h-full min-h-0")}>
       {/* El aviso de retención dice la verdad de CADA hilo, que no es la misma.
@@ -956,6 +961,20 @@ export function ChatThread({
       {grupal ? (
         <p className="text-[11px] text-muted-foreground">
           Todo el grupo lee este chat: el tutor y los inscritos ven lo que escribes.
+        </p>
+      ) : null}
+
+      {/* RA-19 · la academia del tutor LEE este hilo (solo lectura, sin
+          responder). Mismo sitio y misma letra que la línea del grupo: quién
+          lee lo que escribes se dice antes de escribirlo, no después. */}
+      {academiaQueLee.hay ? (
+        <p className="text-[11px] text-muted-foreground">
+          {academiaQueLee.nombre ??
+            (academiaQueLee.tutorId === currentUserId
+              ? "Tu academia"
+              : "La academia de este tutor")}{" "}
+          puede ver esta
+          conversación.
         </p>
       ) : null}
 

@@ -23,6 +23,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { TutorOnboardingForm } from "./tutor-onboarding-form";
+import { academiaDelTutor } from "../availability/academia-del-tutor";
 import type { DocState } from "../verification/verification-form";
 
 export const metadata = { title: "Enseñar en Enséñame Ya · Onboarding tutor" };
@@ -60,6 +61,12 @@ export default async function TutorOnboardingPage({
   const { start, paso } = await searchParams;
 
   const supabase = await createClient();
+  // L2 · RA-14 · ¿su agenda la pone una academia? → el paso 4 en solo lectura
+  // con «Pedir día libre». Arranca ya y se espera abajo: no suma peldaño.
+  const academiaP = academiaDelTutor(user.id);
+  // Sin dueño si la pantalla sale antes («Ya eres tutor»): sin este `.catch`
+  // un fallo sería un rechazo no capturado. Quien la espera sigue viendo el error.
+  academiaP.catch(() => {});
   const [
     { data: tp },
     { data: prof },
@@ -236,6 +243,7 @@ export default async function TutorOnboardingPage({
             productCount={(products ?? []).length}
             rules={rules ?? []}
             rulesUsedBy={buildUsedBy(products ?? [], ruleLinks ?? [])}
+            academia={await academiaP}
           />
         </div>
       </Container>

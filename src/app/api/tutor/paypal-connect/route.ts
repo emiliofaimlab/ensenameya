@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 
 import { urlDeConexionPaypal } from "@/lib/payments/paypal-provider";
+import { COOKIE_VUELTA_PAYPAL, vueltaDePaypal } from "@/lib/payments/paypal-vuelta";
 import { siteUrl } from "@/lib/stripe";
 import { createClient } from "@/lib/supabase/server";
 
@@ -33,6 +34,13 @@ export async function POST(req: Request) {
   // `lax` y no `strict` porque la vuelta llega desde paypal.com; con `strict`
   // el navegador no la mandaría y ningún alta cuadraría nunca.
   res.cookies.set("ey-paypal-state", state, {
+    httpOnly: true, secure: true, sameSite: "lax", path: "/", maxAge: 900,
+  });
+  // L2 · RA-11: a dónde volver. `?vuelta=/academia/ingresos` desde el portal de
+  // la academia; sin él, `/tutor/payouts` como siempre. Se valida AQUÍ y otra
+  // vez en el callback (`vueltaDePaypal`): la cookie la pone este servidor, pero
+  // una cookie es del navegador y no se le cree.
+  res.cookies.set(COOKIE_VUELTA_PAYPAL, vueltaDePaypal(new URL(req.url).searchParams.get("vuelta")), {
     httpOnly: true, secure: true, sameSite: "lax", path: "/", maxAge: 900,
   });
   return res;

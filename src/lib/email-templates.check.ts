@@ -1076,6 +1076,237 @@ assert.equal(papelDelAviso("group_enrolled_student", null), "alumno");
     "Un tutor salió y 3 reservas quedaron «Sin tutor»",
   );
   assert.equal(rutaFor("academy_student_added", { academy_id: "ac-1", member_id: "m-1" }), "/mis-academias");
+  // L2 · NTF-48 ya lleva a Reservas, donde se reasigna.
+  assert.equal(rutaFor("academy_tutor_left", { academy_id: "ac-1", reservas: 3 }), "/academia/reservas");
+}
+
+// ── L2 · ACADEMIAS: NTF-45 a NTF-47 ─────────────────────────────────────────
+//
+// El día libre es una casilla de calendario en la hora LOCAL del tutor (date +
+// time): se pinta tal cual, sin moverla al huso de quien lee. Y la
+// reasignación se encola a TRES con `para`: cada uno a su pantalla, y la
+// promesa del 100 % (RA-16) solo al alumno y solo si la reserva es de pago.
+{
+  const pedido = renderEmail({
+    template: "academy_day_off_requested",
+    payload: {
+      academy_id: "ac-1", academia: "Academia Sol", request_id: "rq-1", tutor_id: "tu-1",
+      tutor: "Camilo <b>Ruiz</b>", fecha: "2026-12-15", desde: "09:00:00", hasta: "12:00:00",
+    },
+    nombre: "Ana", baseUrl: BASE, ahora: AHORA,
+  })!;
+  assert.ok(pedido.text.includes(`${BASE}/academia/horarios`), "NTF-45 no lleva a la bandeja de Horarios");
+  assert.ok(pedido.text.includes("15 de diciembre, de 09:00 a 12:00"), "NTF-45 no dice qué día y franja pidió");
+  assert.ok(!pedido.html.includes("<b>Ruiz"), "NTF-45 no escapó el nombre del tutor");
+  // Sin huso: un destinatario en otro huso lee el MISMO día que pidió el tutor.
+  const lejos = renderEmail({
+    template: "academy_day_off_requested",
+    payload: { fecha: "2026-12-15" },
+    nombre: "Ana", baseUrl: BASE, ahora: AHORA, timezone: "Pacific/Kiritimati",
+  })!;
+  assert.ok(lejos.text.includes("15 de diciembre (todo el día)"), "NTF-45 movió el día libre al huso del destinatario");
+
+  const si = renderEmail({
+    template: "academy_day_off_accepted",
+    payload: { academy_id: "ac-1", academia: "Academia Sol", aceptada: true, motivo: null, fecha: "2026-12-15" },
+    nombre: "Camilo", baseUrl: BASE, ahora: AHORA,
+  })!;
+  assert.ok(si.subject.includes("Academia Sol"), "NTF-46 perdió el nombre de la academia");
+  assert.ok(si.text.includes(`${BASE}/tutor/availability`), "NTF-46 no lleva a la agenda del tutor");
+
+  const no = renderEmail({
+    template: "academy_day_off_rejected",
+    payload: { academy_id: "ac-1", academia: "Academia Sol", aceptada: false, motivo: "Ese día hay <i>examen</i>", fecha: "2026-12-15" },
+    nombre: "Camilo", baseUrl: BASE, ahora: AHORA,
+  })!;
+  assert.ok(no.html.includes("Ese día hay &lt;i&gt;examen&lt;/i&gt;"), "NTF-46 no escapó el motivo de la academia");
+  assert.ok(no.text.includes(`${BASE}/tutor/availability`), "NTF-46 (rechazo) no lleva a la agenda del tutor");
+
+  const base47 = { booking_id: "bk-1", academy_id: "ac-1", tutor_anterior: "tu-1", tutor_nuevo: "tu-2" };
+  const ctx47 = { clase: "Álgebra", tutor: "Marta Gómez", alumno: "Lucía Pérez", inicio: "2026-12-20T15:00:00Z", duracion_min: 60 };
+  const alumnoPago = renderEmail({
+    template: "booking_reassigned",
+    payload: { ...base47, de_pago: true, para: "alumno" },
+    nombre: "Lucía", baseUrl: BASE, contexto: ctx47, ahora: AHORA,
+  })!;
+  assert.ok(alumnoPago.text.includes(`${BASE}/reservas/bk-1`), "NTF-47 al alumno no lleva a su reserva");
+  assert.ok(alumnoPago.text.includes("reembolso del 100 %"), "NTF-47 de pago no ofrece cancelar con el 100 % (RA-16)");
+  assert.ok(alumnoPago.text.includes("Marta Gómez"), "NTF-47 no nombra al tutor nuevo");
+
+  const alumnoGratis = renderEmail({
+    template: "booking_reassigned",
+    payload: { ...base47, de_pago: false, para: "alumno" },
+    nombre: "Lucía", baseUrl: BASE, contexto: ctx47, ahora: AHORA,
+  })!;
+  assert.ok(!alumnoGratis.text.includes("reembolso"), "NTF-47 gratuita promete un reembolso");
+
+  const anterior = renderEmail({
+    template: "booking_reassigned",
+    payload: { ...base47, de_pago: true, para: "tutor_anterior" },
+    nombre: "Pedro", baseUrl: BASE, contexto: ctx47, ahora: AHORA,
+  })!;
+  assert.ok(anterior.text.includes(`${BASE}/tutor/reservas`), "NTF-47 al tutor anterior no lleva a sus reservas");
+  assert.ok(!anterior.text.includes("/tutor/reservas/bk-1"), "NTF-47 manda al tutor anterior a una reserva que ya no es suya");
+  assert.ok(!anterior.text.includes("reembolso"), "NTF-47 al tutor anterior habla de reembolsos");
+
+  const nuevo = renderEmail({
+    template: "booking_reassigned",
+    payload: { ...base47, de_pago: true, para: "tutor_nuevo" },
+    nombre: "Marta", baseUrl: BASE, contexto: ctx47, ahora: AHORA,
+  })!;
+  assert.ok(nuevo.text.includes(`${BASE}/tutor/reservas/bk-1`), "NTF-47 al tutor nuevo no lleva a la reserva");
+  assert.ok(nuevo.text.includes("Lucía Pérez"), "NTF-47 al tutor nuevo no dice de quién es la reserva");
+  assert.ok(!nuevo.text.includes("reembolso"), "NTF-47 al tutor nuevo habla de reembolsos");
+
+  // Campana: papel y destino de cada uno.
+  assert.equal(papelDelAviso("booking_reassigned", { para: "tutor_anterior" }), "tutor");
+  assert.equal(papelDelAviso("booking_reassigned", { para: "tutor_nuevo" }), "tutor");
+  assert.equal(papelDelAviso("booking_reassigned", { para: "alumno" }), "alumno");
+  assert.equal(papelDelAviso("academy_day_off_accepted", {}), "tutor");
+  assert.equal(rutaFor("academy_day_off_requested", { request_id: "rq-1" }), "/academia/horarios");
+  assert.equal(
+    toNotice({
+      id: "n-45", type: "NTF-45", template: "academy_day_off_requested",
+      payload: { tutor: "Camilo Ruiz" }, created_at: "2026-12-09T10:00:00Z", read_at: null,
+    }).text,
+    "Camilo Ruiz pidió un día libre",
+  );
+  assert.equal(
+    toNotice({
+      id: "n-47", type: "NTF-47", template: "booking_reassigned",
+      payload: { ...base47, de_pago: false, para: "alumno" }, created_at: "2026-12-09T10:00:00Z", read_at: null,
+    }).text,
+    "Tu mentoría tiene un tutor nuevo",
+  );
+}
+
+// ── L3 · ACADEMIAS: NTF-49, NTF-50 y el NTF-25 del tutor de academia ───────
+//
+// La agenda asignada va SOLO al alumno. De pago, el botón es pagar
+// (`/reservas/<id>/pagar`, RA-25); gratis, no se habla de pagos. La campana va
+// a la reserva y NUNCA a `/pagar`: está en `(checkout)` y cruzar de grupo con
+// una navegación de cliente es la pantalla en blanco de la regla 13.
+{
+  const ctx49 = {
+    clase: "Inglés B1",
+    tutor: "Marta Gómez",
+    inicio: "2026-12-14T23:00:00Z",
+    duracion_min: 60,
+    importe: 8000,
+    moneda: "USD",
+    fechas: [
+      { sesion_id: "s-1", inicio: "2026-12-14T23:00:00Z" },
+      { sesion_id: "s-2", inicio: "2026-12-16T23:00:00Z" },
+    ],
+  };
+  const base49 = { booking_id: "bk-49", academy_id: "ac-1", product_id: "pr-1", sesiones: 2, para: "alumno" };
+  const dePago = renderEmail({
+    template: "academy_schedule_assigned",
+    payload: { ...base49, de_pago: true },
+    nombre: "Lucía", baseUrl: BASE, contexto: ctx49, ahora: AHORA, timezone: "America/Bogota",
+  })!;
+  assert.ok(dePago.text.includes(`${BASE}/reservas/bk-49/pagar`), "NTF-49 de pago no lleva al pago (RA-25)");
+  assert.ok(dePago.text.includes("2 clases"), "NTF-49 no dice cuántas clases se asignaron");
+  assert.ok(dePago.text.includes("US$"), "NTF-49 de pago no dice cuánto hay que pagar");
+  assert.ok(dePago.text.includes("Miércoles 16 de diciembre"), "NTF-49 no lista las fechas en el huso del alumno");
+
+  const gratis = renderEmail({
+    template: "academy_schedule_assigned",
+    payload: { ...base49, de_pago: false },
+    nombre: "Lucía", baseUrl: BASE, contexto: ctx49, ahora: AHORA,
+  })!;
+  assert.ok(!gratis.text.includes("/pagar"), "NTF-49 gratuita manda a pagar");
+  assert.ok(gratis.text.includes(`${BASE}/reservas/bk-49`), "NTF-49 gratuita no lleva a la reserva");
+
+  const raro = renderEmail({
+    template: "academy_schedule_assigned",
+    payload: { ...base49, booking_id: '"><script>x</script>', de_pago: true },
+    nombre: "", baseUrl: BASE, ahora: AHORA,
+  })!;
+  // El id raro no llega a armar el enlace de PAGO (el de la reserva lo arma
+  // `rutaFor` para todas las plantillas por igual, y el id sale de la BD).
+  assert.ok(!raro.html.includes("/pagar"), "NTF-49 armó el enlace de pago con un booking_id que no es un id");
+
+  const movida = renderEmail({
+    template: "academy_schedule_changed",
+    payload: {
+      booking_id: "bk-49", academy_id: "ac-1", cambio: "movida", para: "alumno",
+      sesiones: [{ sesion: "s-1", antes: "2026-12-14T23:00:00Z", ahora: "2026-12-15T23:00:00Z" }],
+    },
+    nombre: "Lucía", baseUrl: BASE, contexto: ctx49, ahora: AHORA, timezone: "America/Bogota",
+  })!;
+  assert.ok(movida.text.includes("Martes 15 de diciembre"), "NTF-50 (movida) no dice la hora nueva");
+  assert.ok(movida.text.includes(`${BASE}/reservas/bk-49`), "NTF-50 no lleva a la reserva");
+
+  const cancelada = renderEmail({
+    template: "academy_schedule_changed",
+    payload: {
+      booking_id: "bk-49", academy_id: "ac-1", cambio: "cancelada", todas: true, de_pago: true,
+      sesiones: ["2026-12-16T23:00:00Z"], reembolso: 4000, motivo: "Cerramos por <b>vacaciones</b>", para: "alumno",
+    },
+    nombre: "Lucía", baseUrl: BASE, contexto: ctx49, ahora: AHORA,
+  })!;
+  assert.ok(cancelada.text.includes("Te devolvemos"), "NTF-50 cancelada de pago no dice el reembolso");
+  assert.ok(cancelada.html.includes("Cerramos por &lt;b&gt;vacaciones&lt;/b&gt;"), "NTF-50 no escapó el motivo de la academia");
+
+  const sinReembolso = renderEmail({
+    template: "academy_schedule_changed",
+    payload: { booking_id: "bk-49", cambio: "cancelada", todas: false, de_pago: false, sesiones: [], reembolso: 0 },
+    nombre: "Lucía", baseUrl: BASE, contexto: {}, ahora: AHORA,
+  })!;
+  assert.ok(!sinReembolso.text.includes("Te devolvemos"), "NTF-50 gratuita promete un reembolso");
+
+  // Sin nombre en el payload (hoy): «Tu academia». Con él (si una migración
+  // lo añade como `academia`): el nombre, escapado en el HTML.
+  assert.ok(gratis.subject.startsWith("Tu academia"), "NTF-49 sin nombre no cae a «Tu academia»");
+  const conNombre = renderEmail({
+    template: "academy_schedule_changed",
+    payload: { booking_id: "bk-49", cambio: "cancelada", todas: true, academia: "Idiomas <Sur>", sesiones: [] },
+    nombre: "Lucía", baseUrl: BASE, contexto: {}, ahora: AHORA,
+  })!;
+  assert.ok(conNombre.subject.startsWith("Idiomas <Sur> canceló"), "NTF-50 no usa el nombre de la academia");
+  assert.ok(conNombre.html.includes("Idiomas &lt;Sur&gt; canceló"), "NTF-50 no escapó el nombre de la academia");
+
+  assert.equal(rutaFor("academy_schedule_assigned", { ...base49, de_pago: true }), "/reservas/bk-49");
+  assert.equal(rutaFor("academy_schedule_changed", { booking_id: "bk-49", cambio: "movida" }), "/reservas/bk-49");
+  assert.equal(papelDelAviso("academy_schedule_assigned", {}), "alumno");
+  assert.equal(papelDelAviso("academy_schedule_changed", {}), "alumno");
+  assert.equal(
+    toNotice({
+      id: "n-49", type: "NTF-49", template: "academy_schedule_assigned",
+      payload: { ...base49, de_pago: true }, created_at: "2026-12-09T10:00:00Z", read_at: null,
+    }).text,
+    "Tu academia te asignó un horario: falta el pago",
+  );
+
+  // NTF-25 · el tutor que nace de una academia: un paso, no «dos» ni «tres».
+  const bienvenida = renderEmail({
+    template: "welcome_tutor",
+    payload: { academia: true, academy_id: "ac-1", academy_name: "Academia Sol", academy_slug: "sol" },
+    nombre: "Camilo", baseUrl: BASE, ahora: AHORA,
+  })!;
+  assert.ok(bienvenida.subject.includes("Academia Sol"), "NTF-25 de academia no nombra la academia");
+  assert.ok(!/tres pasos|dos pasos/.test(bienvenida.text), "NTF-25 de academia sigue pidiendo varios pasos");
+  assert.ok(!bienvenida.text.includes("primera mentoría"), "NTF-25 de academia pide publicar mentorías (RA-04)");
+  assert.ok(bienvenida.text.includes(`${BASE}/tutor/verification`), "NTF-25 de academia no lleva a la identidad");
+  assert.ok(
+    renderEmail({ template: "welcome_tutor", payload: {}, nombre: "", baseUrl: BASE, ahora: AHORA })!.subject.includes("tres pasos"),
+    "NTF-25 del independiente cambió",
+  );
+  assert.equal(
+    toNotice({
+      id: "n-25", type: "NTF-25", template: "welcome_tutor",
+      payload: { academia: true, academy_name: "Academia Sol" }, created_at: "2026-12-09T10:00:00Z", read_at: null,
+    }).text,
+    "Ya eres tutor de Academia Sol: solo falta verificar tu identidad",
+  );
+  assert.equal(
+    toNotice({
+      id: "n-25b", type: "NTF-25", template: "welcome_tutor",
+      payload: {}, created_at: "2026-12-09T10:00:00Z", read_at: null,
+    }).text,
+    "Te faltan dos pasos para empezar a enseñar",
+  );
 }
 
 const aserciones = readFileSync(new URL(import.meta.url), "utf8").match(/\bassert\.\w+\(/g)!.length;

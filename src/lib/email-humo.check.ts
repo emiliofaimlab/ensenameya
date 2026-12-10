@@ -364,6 +364,69 @@ const VARIANTES: [string, string, Record<string, unknown>][] = [
   ["group_min_cancelled · tutor sin reserva", "group_min_cancelled", { product_id: "p-4417", para: "tutor", clase: "Cálculo" }],
   // Sin `inscritos`/`cupo` (o sin nombre): la caja se cae, no pinta «undefined».
   ["group_left_tutor · sin recuento", "group_left_tutor", { booking_id: "b7f3a91c", para: "tutor" }],
+
+  // ── Academias · L3 · cada uno es el `jsonb_build_object` de su función ────
+  // NTF-49/50 (`20261209180200`, que les añade `academia`). `academia` es el
+  // NOMBRE (texto): la plantilla lo lee con `academiaDe`, y sin él dice
+  // «Tu academia».
+  [
+    "academy_schedule_assigned · de pago",
+    "academy_schedule_assigned",
+    {
+      booking_id: "b7f3a91c", academy_id: "ac-1", academia: "Academia Pitágoras", product_id: "p-4417",
+      de_pago: true, sesiones: 8, para: "alumno",
+    },
+  ],
+  [
+    "academy_schedule_assigned · gratis",
+    "academy_schedule_assigned",
+    {
+      booking_id: "b7f3a91c", academy_id: "ac-1", academia: "Academia Pitágoras", product_id: "p-4417",
+      de_pago: false, sesiones: 1, para: "alumno",
+    },
+  ],
+  [
+    "academy_schedule_changed · movida",
+    "academy_schedule_changed",
+    {
+      booking_id: "b7f3a91c", academy_id: "ac-1", academia: "Academia Pitágoras", cambio: "movida",
+      sesiones: [
+        { sesion: "s-2231", antes: "2026-09-15T23:00:00Z", ahora: "2026-09-16T23:00:00Z" },
+        { sesion: "s-2232", antes: "2026-09-17T23:00:00Z", ahora: "2026-09-18T23:00:00Z" },
+      ],
+      para: "alumno",
+    },
+  ],
+  // La entera y de pago: con reembolso y con el motivo que escribe la academia.
+  [
+    "academy_schedule_changed · cancelada",
+    "academy_schedule_changed",
+    {
+      booking_id: "b7f3a91c", academy_id: "ac-1", academia: "Academia Pitágoras", cambio: "cancelada",
+      todas: true, sesiones: ["2026-09-15T23:00:00Z", "2026-09-17T23:00:00Z"],
+      de_pago: true, reembolso: 4800, motivo: "Cerramos el grupo de la tarde.", para: "alumno",
+    },
+  ],
+  // Una suelta de una gratuita, SIN motivo: la base encola `motivo: null` y
+  // `reembolso: 0`, y ninguno de los dos puede imprimirse.
+  [
+    "academy_schedule_changed · cancelada suelta sin motivo",
+    "academy_schedule_changed",
+    {
+      booking_id: "b7f3a91c", academy_id: "ac-1", academia: "Academia Pitágoras", cambio: "cancelada",
+      todas: false, sesiones: ["2026-09-15T23:00:00Z"],
+      de_pago: false, reembolso: 0, motivo: null, para: "alumno",
+    },
+  ],
+  // NTF-25 del tutor que nace de una academia (`20261209180100`): aquí
+  // `academia` es un BOOLEANO y el nombre viaja en `academy_name`.
+  [
+    "welcome_tutor · de academia",
+    "welcome_tutor",
+    {
+      academia: true, academy_id: "ac-1", academy_name: "Academia Pitágoras", academy_slug: "academia-pitagoras",
+    },
+  ],
 ];
 
 for (const [quien, template, payload] of VARIANTES) {

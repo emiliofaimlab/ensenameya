@@ -21,6 +21,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import type { GuardarHorario } from "./guardar-horario";
 
 export const WEEKDAYS = [
   "Domingo",
@@ -119,6 +120,9 @@ export function AvailabilityManager({
   rules,
   usedBy = {},
   titulo,
+  guardar,
+  soloLectura = false,
+  vacio,
 }: {
   userId: string;
   rules: Rule[];
@@ -131,6 +135,22 @@ export function AvailabilityManager({
    * 4 del asistente, que ya trae el suyo— sale solo el botón.
    */
   titulo?: string;
+  /**
+   * L2 · RA-14 · quién escribe cuando NO es el propio tutor (portal de la
+   * academia). Si llega, cada alta, edición, copia y borrado se le pasa a esta
+   * función en el formato de `academia_guardar_horario` en vez de escribir la
+   * tabla. Sin ella, el comportamiento es el de siempre (tutor independiente).
+   */
+  guardar?: GuardarHorario;
+  /**
+   * L2 · RA-14 · el tutor de una academia VE su agenda pero no la toca: la RLS
+   * ya se lo impide (`soy_tutor_de_academia()`), así que pintar los botones
+   * sería prometer algo que falla al pulsarlo. Sin botones de alta, lápiz,
+   * aspa ni copia.
+   */
+  soloLectura?: boolean;
+  /** Texto de la lista vacía, si el de siempre (en segunda persona) no vale. */
+  vacio?: string;
 }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
@@ -236,10 +256,31 @@ export function AvailabilityManager({
         seSolapan({ start_time: desde, end_time: hasta }, r),
     );
     if (pisa) {
-      return toast.error(`Ya tienes horas abiertas el ${dia} dentro de ese bloque.`);
+      return toast.error(
+        guardar
+          ? `Este tutor ya tiene horas abiertas el ${dia} dentro de ese bloque.`
+          : `Ya tienes horas abiertas el ${dia} dentro de ese bloque.`,
+      );
     }
 
     setBusy(true);
+    if (guardar) {
+      // Mismo `update` por id que abajo: `academia_guardar_horario` hace UPDATE
+      // si la franja trae `id` e INSERT si no, nunca borrar + crear.
+      const fallo = await guardar({
+        reglas: [
+          { id: editando?.id, weekday, start_time: desde, end_time: hasta },
+        ],
+      });
+      setBusy(false);
+      if (fallo) return toast.error(fallo);
+      toast.success(
+        editando ? `Franja del ${dia} actualizada.` : `Franja agregada el ${dia}.`,
+      );
+      cerrarTodo();
+      router.refresh();
+      return;
+    }
     const supabase = createClient();
     // ⚠️ `update` y no borrar + insertar: un `delete` arrastra los enlaces a
     // mentorías (FK `on delete cascade`) y puede acabar abriendo una oferta en
@@ -281,16 +322,39 @@ export function AvailabilityManager({
    * lleva el «· 2 mentorías» que lo adelantaba de un vistazo.
    */
   function pedirBorrado(rule: Rule) {
-    if ((usedBy[rule.id] ?? []).length > 0) setBorrando(rule);
+    // L2 · con `guardar` (portal de la academia) se pregunta SIEMPRE: la
+    // academia no puede leer `product_availability_rules` (su RLS es del
+    // tutor), así que `usedBy` llega vacío y «no la usa nadie» no se sabe.
+    if (guardar || (usedBy[rule.id] ?? []).length > 0) setBorrando(rule);
     else removeRule(rule.id);
   }
 
   async function removeRule(id: string) {
     setBusy(true);
+    if (guardar) {
+      const fallo = await guardar({ reglas_borrar: [id] });
+      setBusy(false);
+      if (fallo) return toast.error(fallo);
+      if (editando?.id === id) cerrarTodo();
+      setBorrando(null);
+      router.refresh();
+      return;
+    }
     const supabase = createClient();
-    const { error } = await supabase.from("availability_rules").delete().eq("id", id);
+    // ⚠️ `.select()` para saber CUÁNTAS filas se fueron: un `delete` que la RLS
+    // filtra no da error, devuelve cero filas. Sin mirarlo, la pantalla daba
+    // por borrada una franja que seguía ahí (p. ej. un tutor de academia, al
+    // que `soy_tutor_de_academia()` le cierra la escritura).
+    const { data, error } = await supabase
+      .from("availability_rules")
+      .delete()
+      .eq("id", id)
+      .select("id");
     setBusy(false);
     if (error) return toast.error("No se pudo eliminar.");
+    if (!data?.length) {
+      return toast.error("No se pudo eliminar: no tienes permiso sobre esta franja.");
+    }
     if (editando?.id === id) cerrarTodo();
     setBorrando(null);
     router.refresh();
@@ -337,11 +401,24 @@ export function AvailabilityManager({
     }
 
     setBusy(true);
-    const supabase = createClient();
-    const { error } = await supabase.from("availability_rules").insert(nuevas);
+    let fallo: string | null = null;
+    if (guardar) {
+      // Sin `tutor_id`: la RPC lo toma de su argumento, no del cuerpo.
+      fallo = await guardar({
+        reglas: nuevas.map((r) => ({
+          weekday: r.weekday,
+          start_time: r.start_time,
+          end_time: r.end_time,
+        })),
+      });
+    } else {
+      const supabase = createClient();
+      const { error } = await supabase.from("availability_rules").insert(nuevas);
+      if (error) fallo = error.message || "No se pudo copiar el horario.";
+    }
     setBusy(false);
     setCopiandoDia(null);
-    if (error) return toast.error(error.message || "No se pudo copiar el horario.");
+    if (fallo) return toast.error(fallo);
     toast.success(
       `Horario copiado a ${hacia.length} ${hacia.length === 1 ? "día" : "días"}.`,
     );
@@ -368,23 +445,25 @@ export function AvailabilityManager({
             `!editando` en el estado: con una edición abierta este botón NO está
             expandido —lleva a otra cosa—, y anunciarlo como tal mandaría al
             lector a un formulario que dice «Guardar cambios». */}
-        <Button
-          type="button"
-          size="lg"
-          disabled={busy}
-          aria-expanded={abierto !== null && !editando}
-          aria-controls={ID_FORMULARIO}
-          onClick={alternarFormulario}
-          className="ml-auto rounded-[10px] px-4 text-[13px] aria-expanded:bg-primary/80"
-        >
-          + Agregar franja
-        </Button>
+        {soloLectura ? null : (
+          <Button
+            type="button"
+            size="lg"
+            disabled={busy}
+            aria-expanded={abierto !== null && !editando}
+            aria-controls={ID_FORMULARIO}
+            onClick={alternarFormulario}
+            className="ml-auto rounded-[10px] px-4 text-[13px] aria-expanded:bg-primary/80"
+          >
+            + Agregar franja
+          </Button>
+        )}
       </div>
 
       {rules.length === 0 ? (
         <p className="mb-3 text-[13px] text-[#6b6b6b]">
-          Todavía no tienes horarios. Agrega al menos uno para que puedan
-          reservarte.
+          {vacio ??
+            "Todavía no tienes horarios. Agrega al menos uno para que puedan reservarte."}
         </p>
       ) : null}
 
@@ -458,36 +537,40 @@ export function AvailabilityManager({
                           } ${enEdicion ? "ring-2 ring-brand/50" : ""}`}
                         >
                           {hhmm(r.start_time)}–{hhmm(r.end_time)}
-                          {/* ⚠️ Cajas de 24 px para los dos iconos, que es el
-                              mínimo de 2.5.8, sin tocar el dibujo ni la altura
-                              del chip (28 px). Y `#4d7fb0` en vez de `#7aa8d6`,
-                              que sobre el chip daba 2,20:1 contra el 3:1 que
-                              pide 1.4.11 para un icono.
+                          {soloLectura ? null : (
+                            <>
+                              {/* ⚠️ Cajas de 24 px para los dos iconos, que es el
+                                  mínimo de 2.5.8, sin tocar el dibujo ni la altura
+                                  del chip (28 px). Y `#4d7fb0` en vez de `#7aa8d6`,
+                                  que sobre el chip daba 2,20:1 contra el 3:1 que
+                                  pide 1.4.11 para un icono.
 
-                              ⚠️ El `aria-label` nombra la franja ENTERA —día y
-                              horas—: en un día de tres franjas hay tres lápices
-                              y tres aspas seguidos, y «Editar» a secas no dice
-                              cuál de ellos (2.4.6). */}
-                          <button
-                            type="button"
-                            aria-label={`Editar la franja de ${horas} del ${nombreDia}`}
-                            aria-expanded={enEdicion}
-                            aria-controls={ID_FORMULARIO}
-                            disabled={busy}
-                            onClick={() => (enEdicion ? cerrarTodo() : editar(r))}
-                            className="ml-0.5 grid size-6 shrink-0 place-items-center rounded-full text-[#4d7fb0] transition-colors hover:text-[#0b4f96] focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-                          >
-                            <PencilIcon className="size-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            aria-label={`Quitar la franja de ${horas} del ${nombreDia}`}
-                            disabled={busy}
-                            onClick={() => pedirBorrado(r)}
-                            className="-mr-1.5 grid size-6 shrink-0 place-items-center rounded-full text-[#4d7fb0] transition-colors hover:text-destructive focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-                          >
-                            <XIcon className="size-3.5" />
-                          </button>
+                                  ⚠️ El `aria-label` nombra la franja ENTERA —día y
+                                  horas—: en un día de tres franjas hay tres lápices
+                                  y tres aspas seguidos, y «Editar» a secas no dice
+                                  cuál de ellos (2.4.6). */}
+                              <button
+                                type="button"
+                                aria-label={`Editar la franja de ${horas} del ${nombreDia}`}
+                                aria-expanded={enEdicion}
+                                aria-controls={ID_FORMULARIO}
+                                disabled={busy}
+                                onClick={() => (enEdicion ? cerrarTodo() : editar(r))}
+                                className="ml-0.5 grid size-6 shrink-0 place-items-center rounded-full text-[#4d7fb0] transition-colors hover:text-[#0b4f96] focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                              >
+                                <PencilIcon className="size-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                aria-label={`Quitar la franja de ${horas} del ${nombreDia}`}
+                                disabled={busy}
+                                onClick={() => pedirBorrado(r)}
+                                className="-mr-1.5 grid size-6 shrink-0 place-items-center rounded-full text-[#4d7fb0] transition-colors hover:text-destructive focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                              >
+                                <XIcon className="size-3.5" />
+                              </button>
+                            </>
+                          )}
                         </span>
                       );
                     })}
@@ -499,22 +582,24 @@ export function AvailabilityManager({
                         SOBRE las franjas de este día, así que se pone al lado de
                         ellas. No aparece en un día cerrado porque copiaría la
                         nada. */}
-                    <button
-                      type="button"
-                      aria-label={`Copiar el horario del ${nombreDia} a otros días`}
-                      aria-expanded={copiandoDia === day}
-                      aria-controls={`copia-${day}`}
-                      disabled={busy}
-                      onClick={() => alternarCopia(day)}
-                      className="grid size-6 shrink-0 place-items-center rounded-full text-[#4d7fb0] transition-colors hover:bg-brand/10 hover:text-[#0b4f96] aria-expanded:bg-brand/10 aria-expanded:text-[#0b4f96] focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-                    >
-                      <CopyIcon className="size-3.5" />
-                    </button>
+                    {soloLectura ? null : (
+                      <button
+                        type="button"
+                        aria-label={`Copiar el horario del ${nombreDia} a otros días`}
+                        aria-expanded={copiandoDia === day}
+                        aria-controls={`copia-${day}`}
+                        disabled={busy}
+                        onClick={() => alternarCopia(day)}
+                        className="grid size-6 shrink-0 place-items-center rounded-full text-[#4d7fb0] transition-colors hover:bg-brand/10 hover:text-[#0b4f96] aria-expanded:bg-brand/10 aria-expanded:text-[#0b4f96] focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                      >
+                        <CopyIcon className="size-3.5" />
+                      </button>
+                    )}
                   </span>
                 )}
               </div>
 
-              {estaAbierto ? (
+              {estaAbierto && !soloLectura ? (
                 <form
                   id={ID_FORMULARIO}
                   onSubmit={(e) => guardarFranja(day, e)}
@@ -605,7 +690,7 @@ export function AvailabilityManager({
                 </form>
               ) : null}
 
-              {copiandoDia === day ? (
+              {copiandoDia === day && !soloLectura ? (
                 <div id={`copia-${day}`} className="mt-3 rounded-[12px] bg-muted p-3">
                   {/* `aria-labelledby` sobre el grupo: sin él, las siete
                       casillas se anuncian como «Martes, casilla» sueltas y no
@@ -715,7 +800,14 @@ export function AvailabilityManager({
           <DialogHeader>
             <DialogTitle>¿Quitar esta franja?</DialogTitle>
             <DialogDescription>
-              {borrando ? (
+              {borrando && guardar ? (
+                <>
+                  Si alguna oferta de la academia usa solo esta franja, volverá
+                  a ofrecerse en toda la disponibilidad del tutor. Las sesiones
+                  ya reservadas no se tocan. Si solo quieres corregir la hora,
+                  usa el lápiz: editar no toca los enlaces.
+                </>
+              ) : borrando ? (
                 <>
                   La usan{" "}
                   <strong className="font-semibold">

@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 
-import { eligeRiel, rielSirveParaEsteTutor, sePuedeBajarDeRiel, type DatosDeCobro } from "./riel-viable.ts";
+import {
+  eligeRiel,
+  motivoDeVeto,
+  rielSirveParaEsteTutor,
+  sePuedeBajarDeRiel,
+  vetosDeLaOrden,
+  type DatosDeCobro,
+} from "./riel-viable.ts";
+import { vueltaDePaypal } from "./paypal-vuelta.ts";
 
 const riel = (clave: string, dato: "banco" | "identificador") =>
   ({ clave, dato });
@@ -237,5 +245,43 @@ assert.equal(
   "con las cuatro cerradas, tampoco");
 assert.equal(sePuedeBajarDeRiel({ ...limpio, ultimoEstado: undefined }), true,
   "sin rastro previo (orden nueva de verdad) se baja igual");
+
+// ════════════════════════════════════════════════════════════════════════════
+// L2 · D-5 — Stripe no paga a academias. La orden del TUTOR no cambia.
+// ════════════════════════════════════════════════════════════════════════════
+{
+  const banco = [
+    elegible("wise", "banco"),
+    elegible("stripe", "banco"),
+  ];
+  // El tutor, como siempre: Wise rechaza y Stripe la recoge.
+  assert.equal(eligeRiel(banco, conBanco, "stripe", ["wise"]), "stripe",
+    "la orden de un tutor sigue bajando a Stripe");
+  assert.equal(eligeRiel(banco, conBanco, "stripe", ["wise"], { academia: false }), "stripe",
+    "contexto explícito de tutor = el de antes");
+  // La academia: Stripe está vetado aunque el administrador le haya dado todo.
+  assert.equal(eligeRiel(banco, conBanco, "stripe", ["wise"], { academia: true }), null,
+    "una orden de academia NO baja a Stripe (D-5): se queda esperando");
+  assert.equal(eligeRiel(banco, conBanco, "stripe", [], { academia: true }), "wise",
+    "una orden de academia sí sale por Wise");
+  assert.equal(
+    eligeRiel([elegible("stripe", "banco"), elegible("paypal", "identificador")],
+      { ...conBanco, canales: ["paypal"] }, "stripe", [], { academia: true }),
+    "paypal", "con Stripe delante, la academia salta a PayPal");
+  assert.ok(motivoDeVeto("stripe", { academia: true })?.includes("D-5"),
+    "el veto lleva un motivo legible");
+  assert.equal(motivoDeVeto("stripe", { academia: false }), null);
+  assert.equal(motivoDeVeto("wise", { academia: true }), null);
+  assert.deepEqual(vetosDeLaOrden({ academia: false }), {});
+}
+
+// L2 · la vuelta del OAuth de PayPal: lista cerrada, nunca otro origen.
+assert.equal(vueltaDePaypal(null), "/tutor/payouts");
+assert.equal(vueltaDePaypal("/academia/ingresos"), "/academia/ingresos");
+assert.equal(vueltaDePaypal("/academia/ingresos?x=1#y"), "/academia/ingresos");
+assert.equal(vueltaDePaypal("//evil.com/academia/ingresos"), "/tutor/payouts");
+assert.equal(vueltaDePaypal("/\\evil.com"), "/tutor/payouts");
+assert.equal(vueltaDePaypal("https://evil.com"), "/tutor/payouts");
+assert.equal(vueltaDePaypal("/admin"), "/tutor/payouts", "ruta interna fuera de la lista: la de siempre");
 
 console.log("riel-viable.check.ts · ok");

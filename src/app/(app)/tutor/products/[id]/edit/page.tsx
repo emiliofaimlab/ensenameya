@@ -1,6 +1,7 @@
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 
 import { requireTutorProfile } from "@/lib/auth/tutor";
+import { miAcademiaDeTutor } from "@/lib/tutor/mi-academia";
 import { createClient } from "@/lib/supabase/server";
 import { parseRequirements } from "@/lib/product-requirements";
 import { TutorShell } from "@/components/layout/tutor-shell";
@@ -16,7 +17,14 @@ export default async function EditProductPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const { userId, approvalStatus } = await requireTutorProfile();
+  // L3 · el tutor de academia no edita mentorías: las de su academia las edita
+  // ella desde el portal (REQUERIMIENTOS §5). En paralelo con la guarda y
+  // LANZA si falla (regla 10). `redirect` dentro de `(app)`: regla 13 a salvo.
+  const [{ userId, approvalStatus }, academia] = await Promise.all([
+    requireTutorProfile(),
+    miAcademiaDeTutor(),
+  ]);
+  if (academia) redirect("/tutor");
 
   const supabase = await createClient();
   const [

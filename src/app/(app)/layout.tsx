@@ -12,6 +12,8 @@ import { AppChrome } from "@/components/layout/app-chrome";
 import { ChatLauncher } from "@/components/chat/chat-launcher";
 import { PostHogIdentidad } from "@/components/analitica/posthog-identidad";
 import { MiAcademiaProvider } from "@/components/academia/mi-academia";
+import { TutorDeAcademiaProvider } from "@/components/layout/tutor-de-academia";
+import { academiaDelTutorParaMenu } from "@/lib/tutor/mi-academia";
 
 export default async function AppLayout({
   children,
@@ -50,12 +52,20 @@ export default async function AppLayout({
   // servidor (regla 13): el menú lateral y el «Panel» del header salen ya
   // decididos. `tengoAcademia` no lanza: un fallo aquí no tumba el área entera
   // por un enlace; lo registra, y la puerta de `/academia` sí lanza.
-  const [carrito, formato, zona, academia] = await Promise.all([
-    cartCount(),
-    getFormatoHora(),
-    getViewerTimezone(),
-    tengoAcademia(),
-  ]);
+  // L3 · ¿da clases con una academia? (REQUERIMIENTOS §5). Aquí y no en
+  // `(app)/tutor/layout.tsx`: el menú de tutor también se pinta FUERA de
+  // `/tutor` (`/account`, `/referidos`, `/pagos`… vía `panelMenu`) y ahí
+  // seguían saliendo «Mis mentorías», «Mis pagos» e «Invita y gana». Solo con
+  // rol `tutor`: el resto no paga el viaje (`mi_academia_de_tutor`, memoizada
+  // con `cache()`). No lanza: un fallo deja el menú completo y lo registra.
+  const [carrito, formato, zona, academia, academiaDelTutor] =
+    await Promise.all([
+      cartCount(),
+      getFormatoHora(),
+      getViewerTimezone(),
+      tengoAcademia(),
+      roles.includes("tutor") ? academiaDelTutorParaMenu() : null,
+    ]);
 
   // El modo de la ruta (asistente AL01/TU01 con "Guardar y salir", admin con su
   // píldora y su pie) NO se decide aquí: este layout se renderiza una vez y se
@@ -83,7 +93,11 @@ export default async function AppLayout({
           altura de su contenido y dejaba una franja blanca (visible en /app
           cuando el alumno aún no tiene reservas). */}
       <main className="flex flex-1 flex-col">
-        <MiAcademiaProvider value={academia}>{children}</MiAcademiaProvider>
+        <MiAcademiaProvider value={academia}>
+          <TutorDeAcademiaProvider value={Boolean(academiaDelTutor)}>
+            {children}
+          </TutorDeAcademiaProvider>
+        </MiAcademiaProvider>
       </main>
       {/* Bandeja de chat flotante (R24-21). */}
       <AppChrome chat={<ChatLauncher />} />

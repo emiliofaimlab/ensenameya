@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 
 import { createAdminClient } from "@/lib/supabase/admin";
 import { adapterFor, payoutProviderFor, rielDePayout } from "@/lib/payments";
-import { sePuedeBajarDeRiel } from "@/lib/payments/riel-viable";
+import { sePuedeBajarDeRiel, vetosDeLaOrden } from "@/lib/payments/riel-viable";
 import type { PayoutInput, PayoutResult, PspProvider } from "@/lib/payments/port";
 
 /**
@@ -179,13 +179,19 @@ type OrdenDePago = {
    */
   platform_funded_amount: number;
   payee_country: string | null;
+  /**
+   * 🔑 L2 · RA-11: no nulo = orden de ACADEMIA, y `tutor_id` es su
+   * administrador, que puede no tener fila en `tutor_profiles`. Decide los
+   * vetos del ruteo (D-5: Stripe no paga a academias).
+   */
+  academy_id: string | null;
   scheduled_for: string | null;
   /** Lo bumpea el trigger `payouts_set_updated_at` en cada escritura nuestra. */
   updated_at: string;
 };
 
 const COLUMNAS =
-  "id, tutor_id, status, currency, amount, provider, provider_payout_id, provider_metadata, funding_provider, adjustment_amount, platform_funded_amount, payee_country, scheduled_for, updated_at";
+  "id, tutor_id, status, currency, amount, provider, provider_payout_id, provider_metadata, funding_provider, adjustment_amount, platform_funded_amount, payee_country, academy_id, scheduled_for, updated_at";
 
 /** El rastro que este job deja en `provider_metadata`. Sin PII, nunca. */
 type Rastro = {
@@ -407,6 +413,11 @@ export async function GET(req: Request) {
     // elige otra vez al riel que acaba de decir que no, y así para siempre. La
     // lista solo crece, así que a lo sumo se prueban tantos rieles como
     // candidatos tenga el país.
+    // D-5 · la orden de una academia lleva rieles vetados (Stripe). Se calcula
+    // una vez y viaja a los dos resolvedores —el de la elección y el del
+    // descenso tras un rechazo— para que no puedan discrepar.
+    const contexto = { academia: fila.academy_id !== null };
+    const vetos = vetosDeLaOrden(contexto);
     const claveEjecutor = enVueloYa
       ? (fila.provider ?? "simulated")
       : await payoutProviderFor(
@@ -414,6 +425,7 @@ export async function GET(req: Request) {
           fila.funding_provider,
           fila.tutor_id,
           (rastro.rieles_rechazados ?? []).map((r) => r.riel),
+          contexto,
         );
     // `claveEjecutor` puede ser null desde C2r: «ningún candidato puede pagar
     // esta orden hoy». `pspDe` ya sabe tratar una clave que no es un PSP, así
@@ -429,6 +441,9 @@ export async function GET(req: Request) {
       pais: fila.payee_country,
       ejecutor: claveEjecutor,
       financia: fila.funding_provider,
+      // El MOTIVO legible de cada riel que esta orden no puede usar. Solo en
+      // las de academia: en la de un tutor no hay ninguno y no ensucia el log.
+      ...(Object.keys(vetos).length > 0 ? { academia: fila.academy_id, vetados: vetos } : {}),
     };
 
     // 🔴 UN IMPORTE ≤ 0 NO SALE HACIA NINGÚN SITIO, ni PSP ni persona. La BD ya
@@ -472,6 +487,12 @@ export async function GET(req: Request) {
       // ni persona. Hoy es el tutor que no ha declarado país. La fila se queda
       // como está y se cuenta.
       sinEjecutor++;
+      // Una orden de academia que se queda sin ejecutor lo dice con su motivo:
+      // sin esta línea, «sin ejecutor» con Stripe en la ruta parecería un fallo
+      // del ruteo y no la decisión D-5.
+      if (Object.keys(vetos).length > 0) {
+        console.info("[C2] orden de academia sin ejecutor; rieles vetados:", base);
+      }
       if (simulacro) ensayo.push({ ...base, haria: "nada: su destino no tiene ejecutor" });
       continue;
     }
@@ -981,6 +1002,7 @@ export async function GET(req: Request) {
               fila.funding_provider,
               fila.tutor_id,
               historial.map((r) => r.riel),
+              contexto,
             );
           } catch (eResolver) {
             // Si el resolvedor no contesta, NO se inventa un descenso: la orden

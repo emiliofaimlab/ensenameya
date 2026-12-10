@@ -7,7 +7,13 @@ import { dlocalProvider } from "@/lib/payments/dlocal-provider";
 import { paypalProvider } from "@/lib/payments/paypal-provider";
 import { wiseProvider } from "@/lib/payments/wise-provider";
 import type { AnyProvider, LocalProvider, PspProvider } from "@/lib/payments/port";
-import { eligeRiel, rielSirveParaEsteTutor, type DatosDeCobro } from "@/lib/payments/riel-viable";
+import {
+  eligeRiel,
+  motivoDeVeto,
+  rielSirveParaEsteTutor,
+  type ContextoDeLaOrden,
+  type DatosDeCobro,
+} from "@/lib/payments/riel-viable";
 import {
   metodosDelPais,
   ordenaPorPreferencia,
@@ -16,7 +22,7 @@ import {
 } from "@/lib/payments/metodo-preferido";
 export { metodosDelPais, preferenciaVigente };
 export type { MetodoDisponible };
-export { rielSirveParaEsteTutor };
+export { motivoDeVeto, rielSirveParaEsteTutor };
 export type { DatosDeCobro };
 
 /**
@@ -431,6 +437,13 @@ export async function payoutProviderFor(
    * morir teniendo detrás a otro riel capaz de pagarle.
    */
   yaRechazaron: readonly string[] = [],
+  /**
+   * 🔑 DE QUIÉN ES LA ORDEN (L2 · RA-11). `{ academia: true }` cuando
+   * `payouts.academy_id` no es nulo: el beneficiario es el administrador de la
+   * academia y hay rieles vetados para él (D-5, `VETOS_DE_ACADEMIA`). Por
+   * defecto, la orden de un tutor: el comportamiento de antes, sin cambios.
+   */
+  contexto: ContextoDeLaOrden = { academia: false },
 ): Promise<string | null> {
   // Mismo resolvedor que el cobro, y por el mismo motivo: el desempate entre la
   // fila del país y la de por defecto vive en `ruta_de_pago()` y en ningún otro
@@ -489,6 +502,7 @@ export async function payoutProviderFor(
     datos,
     fundingProvider,
     yaRechazaron,
+    contexto,
   );
 }
 

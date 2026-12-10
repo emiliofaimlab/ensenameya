@@ -11,6 +11,7 @@ import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { DateInput } from "@/components/ui/date-input";
 import { PanelCardTitle } from "@/components/layout/panel-shell";
+import type { GuardarHorario } from "./guardar-horario";
 
 type ExcType = Database["public"]["Enums"]["availability_exception_type"];
 
@@ -54,6 +55,9 @@ export function ExceptionsManager({
   userId,
   exceptions,
   titulo,
+  guardar,
+  soloLectura = false,
+  vacio,
 }: {
   userId: string;
   exceptions: Exception[];
@@ -63,6 +67,16 @@ export function ExceptionsManager({
    * abre un formulario cuyo estado vive aquí.
    */
   titulo?: string;
+  /**
+   * L2 · RA-14 · igual que en `AvailabilityManager`: si llega (portal de la
+   * academia), el alta y el borrado van por esta función, en el formato de
+   * `academia_guardar_horario`. Sin ella, lo de siempre.
+   */
+  guardar?: GuardarHorario;
+  /** L2 · RA-14 · el tutor de academia ve sus bloqueos, sin «+ Agregar» ni «Quitar». */
+  soloLectura?: boolean;
+  /** Texto de la lista vacía, si el de siempre no vale. */
+  vacio?: string;
 }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
@@ -83,17 +97,33 @@ export function ExceptionsManager({
       return toast.error("La hora de fin debe ser mayor a la de inicio.");
 
     setBusy(true);
-    const supabase = createClient();
-    const { error } = await supabase.from("availability_exceptions").insert({
-      tutor_id: userId,
-      date,
-      type,
-      start_time: start || null,
-      end_time: end || null,
-      reason: reason.trim() || null,
-    });
+    let fallo: string | null = null;
+    if (guardar) {
+      fallo = await guardar({
+        excepciones: [
+          {
+            date,
+            type,
+            start_time: start || null,
+            end_time: end || null,
+            reason: reason.trim() || null,
+          },
+        ],
+      });
+    } else {
+      const supabase = createClient();
+      const { error } = await supabase.from("availability_exceptions").insert({
+        tutor_id: userId,
+        date,
+        type,
+        start_time: start || null,
+        end_time: end || null,
+        reason: reason.trim() || null,
+      });
+      if (error) fallo = error.message || "No se pudo guardar la excepción.";
+    }
     setBusy(false);
-    if (error) return toast.error(error.message || "No se pudo guardar la excepción.");
+    if (fallo) return toast.error(fallo);
     // «Añadida» y no «agregada»: el botón que abre dice «+ Añadir» y el que
     // envía, «Añadir excepción». Dos palabras para la misma idea en la misma
     // tarjeta es exactamente lo que se arregló en el horario semanal en agosto.
@@ -110,10 +140,26 @@ export function ExceptionsManager({
 
   async function removeException(id: string) {
     setBusy(true);
+    if (guardar) {
+      const fallo = await guardar({ excepciones_borrar: [id] });
+      setBusy(false);
+      if (fallo) return toast.error(fallo);
+      router.refresh();
+      return;
+    }
     const supabase = createClient();
-    const { error } = await supabase.from("availability_exceptions").delete().eq("id", id);
+    // ⚠️ `.select()`: un `delete` que la RLS filtra no falla, borra cero filas.
+    // Sin contarlas, «Quitar» no decía nada y la excepción seguía ahí.
+    const { data, error } = await supabase
+      .from("availability_exceptions")
+      .delete()
+      .eq("id", id)
+      .select("id");
     setBusy(false);
     if (error) return toast.error("No se pudo eliminar.");
+    if (!data?.length) {
+      return toast.error("No se pudo eliminar: no tienes permiso sobre esta excepción.");
+    }
     router.refresh();
   }
 
@@ -126,23 +172,26 @@ export function ExceptionsManager({
         {/* `aria-controls` con el `id` del formulario: `aria-expanded` a secas
             anuncia «expandido» sin decir qué, y aquí además la lista se mete
             entre el botón y el formulario. */}
-        <Button
-          type="button"
-          variant="outline"
-          size="lg"
-          disabled={busy}
-          aria-expanded={abierto}
-          aria-controls="form-excepcion"
-          onClick={() => setAbierto(!abierto)}
-          className="ml-auto rounded-[10px] px-3 text-[13px] text-[#595959]"
-        >
-          + Agregar
-        </Button>
+        {soloLectura ? null : (
+          <Button
+            type="button"
+            variant="outline"
+            size="lg"
+            disabled={busy}
+            aria-expanded={abierto}
+            aria-controls="form-excepcion"
+            onClick={() => setAbierto(!abierto)}
+            className="ml-auto rounded-[10px] px-3 text-[13px] text-[#595959]"
+          >
+            + Agregar
+          </Button>
+        )}
       </div>
 
       {exceptions.length === 0 ? (
         <p className="text-xs text-[#6b6b6b]">
-          Sin excepciones. Bloquea un día libre o abre un horario extra puntual.
+          {vacio ??
+            "Sin excepciones. Bloquea un día libre o abre un horario extra puntual."}
         </p>
       ) : (
         <ul className="divide-y divide-[#e0e0e0]">
@@ -163,22 +212,24 @@ export function ExceptionsManager({
                   {x.reason ? ` · ${x.reason}` : ""}
                 </span>
               </span>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={busy}
-                onClick={() => removeException(x.id)}
-                className="h-[34px] rounded-[8px] px-3 text-[13px] text-[#595959]"
-              >
-                Quitar
-              </Button>
+              {soloLectura ? null : (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={busy}
+                  onClick={() => removeException(x.id)}
+                  className="h-[34px] rounded-[8px] px-3 text-[13px] text-[#595959]"
+                >
+                  Quitar
+                </Button>
+              )}
             </li>
           ))}
         </ul>
       )}
 
-      {abierto ? (
+      {abierto && !soloLectura ? (
         <form
           id="form-excepcion"
           onSubmit={addException}

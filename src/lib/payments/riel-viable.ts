@@ -97,6 +97,50 @@ export function rielSirveParaEsteTutor(riel: RielMinimo, datos: DatosDeCobro): b
 }
 
 /**
+ * 🔑 DE QUIÉN ES LA ORDEN, que no es lo mismo que A QUIÉN se le paga.
+ *
+ * Una orden de academia (`payouts.academy_id` no nulo, RA-11) se paga al
+ * ADMINISTRADOR de la academia, que puede no tener fila en `tutor_profiles`. La
+ * pregunta va por ORDEN y no por persona porque la misma persona podría cobrar
+ * como tutor y como administrador: lo que cambia es el dinero, no ella.
+ */
+export type ContextoDeLaOrden = { academia: boolean };
+
+const SIN_CONTEXTO: ContextoDeLaOrden = { academia: false };
+
+/**
+ * 🔴 D-5 (`docs/PLAN-CIERRE-ACADEMIAS.md` §2): STRIPE NO PAGA A ACADEMIAS en esta
+ * versión. No es una preferencia: el adaptador guarda la cuenta `recipient` que
+ * crea en `tutor_profiles.stripe_connect_account_id`, y el administrador de una
+ * academia no tiene esa fila. Elegirlo sería una orden que crea una cuenta en
+ * Stripe, no puede apuntarla en ningún sitio y la vuelve a crear en la pasada
+ * siguiente.
+ *
+ * El texto es el MOTIVO que se escribe en el log del job y que puede pintar una
+ * pantalla: por eso es una frase y no una bandera. Habilitar Stripe para
+ * academias es quitar la línea, después de que el adaptador sepa guardar la
+ * cuenta en otro sitio.
+ */
+export const VETOS_DE_ACADEMIA: Readonly<Record<string, string>> = {
+  stripe:
+    "Stripe no paga a academias en esta versión (D-5): su cuenta de destino se guarda en la ficha de tutor y el administrador de la academia no la tiene. Se intenta por PayPal, Wise o dLocal.",
+};
+
+/** El motivo por el que ESTE riel no puede pagar ESTA clase de orden, o `null`. */
+export function motivoDeVeto(clave: string, contexto: ContextoDeLaOrden): string | null {
+  if (contexto.academia) return VETOS_DE_ACADEMIA[clave] ?? null;
+  return null;
+}
+
+/**
+ * Los vetos que se le aplican a una orden, para dejarlos escritos en el log.
+ * Vacío para la orden de un tutor: hoy no tiene ninguno.
+ */
+export function vetosDeLaOrden(contexto: ContextoDeLaOrden): Readonly<Record<string, string>> {
+  return contexto.academia ? VETOS_DE_ACADEMIA : {};
+}
+
+/**
  * Lo que hace falta de un riel para ELEGIRLO, no solo para saber si sirve.
  * Es `Riel` menos lo que aquí no se mira, y se declara aparte porque este
  * módulo no puede importar `lib/payments.ts` (lleva `server-only`).
@@ -130,10 +174,15 @@ export function eligeRiel(
   datos: DatosDeCobro | null,
   fundingProvider: string | null,
   excluir: readonly string[] = [],
+  contexto: ContextoDeLaOrden = SIN_CONTEXTO,
 ): string | null {
   for (const riel of rieles) {
     // Ya lo intentamos y el proveedor dijo que no. No se vuelve a preguntar.
     if (excluir.includes(riel.clave)) continue;
+    // 🔑 D-5 · un riel vetado para ESTA clase de orden no es candidato, ni
+    // aunque el beneficiario le haya dado todos sus datos. Va antes que todo lo
+    // demás porque no depende del día: depende de a quién se le paga.
+    if (motivoDeVeto(riel.clave, contexto)) continue;
     // ¿Hay hoy con qué ejecutar por aquí? Un riel sin adaptador reserva sitio
     // en el orden de preferencia y nada más.
     if (!riel.puedePagar()) continue;

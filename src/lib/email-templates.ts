@@ -307,6 +307,93 @@ function academiaDe(x: Ctx): string {
 }
 
 /**
+ * NTF-49/50 · quién asigna o cambia el horario, en texto PLANO (en HTML va por
+ * `esc`): el nombre si el payload lo trae, «Tu academia» si no.
+ */
+function quienAsigna(x: Ctx): string {
+  return academiaDe(x) || "Tu academia";
+}
+
+/**
+ * NTF-45/46 · «martes 15 de diciembre, de 09:00 a 12:00» o «martes 15 de
+ * diciembre (todo el día)». La fecha es un `date` y las horas, `time` en la
+ * hora LOCAL del tutor (como su agenda): se formatean SIN huso, porque no son
+ * un instante sino una casilla de calendario. null si la fecha no viene.
+ */
+function diaLibre(x: Ctx): string | null {
+  const f = x.p?.fecha;
+  if (typeof f !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(f)) return null;
+  const fecha = fmt(`${f}T12:00:00Z`, "UTC", { weekday: "long", day: "numeric", month: "long" });
+  if (!fecha) return null;
+  const hhmm = (v: unknown) => (typeof v === "string" && /^\d{2}:\d{2}/.test(v) ? v.slice(0, 5) : null);
+  const desde = hhmm(x.p?.desde);
+  const hasta = hhmm(x.p?.hasta);
+  if (desde && hasta) return `${fecha}, de ${desde} a ${hasta}`;
+  return `${fecha} (todo el día)`;
+}
+
+/**
+ * NTF-49 · las fechas de la asignación, en el huso del destinatario: «lunes 14
+ * de diciembre, 18:00». Salen del contexto (`x.c.fechas`, sesiones no
+ * canceladas, en orden). Con muchas se cortan: un correo con 52 líneas de
+ * fechas no se lee, y la lista entera está en la reserva.
+ */
+const TOPE_FECHAS = 12;
+function fechasDe(x: Ctx): string[] {
+  const todas = (x.c.fechas ?? [])
+    .map((f) => cuando(f.inicio, x.tz))
+    .filter((f): f is string => Boolean(f));
+  if (todas.length <= TOPE_FECHAS) return todas;
+  const resto = todas.length - TOPE_FECHAS;
+  return [...todas.slice(0, TOPE_FECHAS), `y ${resto} ${resto === 1 ? "fecha más" : "fechas más"}`];
+}
+
+/**
+ * NTF-49 · RA-25 · el enlace para pagar una asignación de pago:
+ * `/reservas/<booking_id>/pagar`. El id va dentro de un `href`, así que solo se
+ * acepta con forma de id; si no, `null` y el correo lleva a la reserva.
+ */
+function enlacePagar(x: Ctx): string | null {
+  const id = x.p?.booking_id;
+  return typeof id === "string" && /^[0-9a-zA-Z-]{1,64}$/.test(id)
+    ? esc(`${x.base}/reservas/${id}/pagar`)
+    : null;
+}
+
+/**
+ * NTF-25 · L3 · la bienvenida del tutor que nace de una academia. Un solo paso
+ * (RA-04: solo el documento de identidad) y nada de publicar mentorías, cuenta
+ * de cobro ni la sesión de bienvenida del equipo: eso lo lleva la academia.
+ */
+function bienvenidaTutorDeAcademia(x: Ctx): Plantilla {
+  const n = x.p?.academy_name;
+  const academia = typeof n === "string" && n.trim() ? n.trim() : "";
+  return {
+    asunto: academia
+      ? `Ya eres tutor de ${academia} en Enséñame Ya`
+      : "Ya eres tutor de tu academia en Enséñame Ya",
+    familia: "clase",
+    epigrafe: "Bienvenida a tutores",
+    titulo: "Te damos la bienvenida",
+    preheader: "Solo falta un paso: verificar tu identidad.",
+    motivo: "Recibes este correo porque una academia te invitó a dar clases en Enséñame Ya.",
+    baja: true,
+    cuerpo: [
+      parrafo(
+        `Tu perfil de tutor ${academia ? `de <strong>${esc(academia)}</strong>` : "de tu academia"} está creado. Tus mentorías, tus horarios y los cobros los lleva la academia: tú solo das las clases.`,
+      ),
+      caja(
+        "Antes de dar tu primera clase necesitamos <strong>tu documento de identidad</strong> (cédula o pasaporte). Una persona lo revisa y te respondemos en menos de 48 horas.",
+        "clase",
+        "Solo falta un paso",
+      ),
+      boton("Verificar mi identidad", `${x.base}/tutor/verification`),
+      enlaceSecundario("Ir a mi panel", `${x.base}/tutor`),
+    ],
+  };
+}
+
+/**
  * `academy_members.token` (`gen_random_bytes(24)` en hex). Solo se acepta hex:
  * va dentro de un `href` y no hay otra forma de que algo raro se cuele ahí.
  */
@@ -420,7 +507,14 @@ const PLANTILLAS: Record<string, (x: Ctx) => Plantilla> = {
       nota("¿Prefieres que te acompañemos? Escríbenos y te ayudamos a elegir."),
     ],
   }),
-  welcome_tutor: (x) => ({
+  /**
+   * NTF-25 · L3 · si el tutor nace de una academia, el payload lleva
+   * `academia: true`, `academy_name` y `academy_slug` (20261209180100) y el
+   * correo es otro: no tiene «tres pasos» —no publica mentorías ni cobra, la
+   * academia lo hace por él— sino UNO, la identidad (RA-04). El independiente
+   * sigue con `{}` y con el correo de siempre.
+   */
+  welcome_tutor: (x) => (x.p?.academia === true ? bienvenidaTutorDeAcademia(x) : {
     asunto: "Te damos la bienvenida: tres pasos y empiezas a enseñar",
     familia: "clase",
     epigrafe: "Bienvenida a tutores",
@@ -690,6 +784,358 @@ const PLANTILLAS: Record<string, (x: Ctx) => Plantilla> = {
         ),
         parrafo("Asígnales otro tutor para que las clases sigan en pie."),
         boton("Reasignar reservas", x.url),
+      ],
+    };
+  },
+
+  // ── Academias · L2 (NTF-45 a NTF-47) ─────────────────────────────────────
+  //
+  // El día libre (RA-14) viaja como fecha + franja en la hora LOCAL del tutor:
+  // `availability_requests.date` es un `date` y `start_time`/`end_time` son
+  // `time`, igual que la agenda semanal. Se pintan tal cual, sin huso: pasarlos
+  // por `cuando()` los movería al huso del destinatario y el administrador
+  // leería otro día del que pidió el tutor.
+
+  /**
+   * NTF-45 · un tutor de la academia pide un día libre o una franja (RA-14).
+   * La encola `tutor_pedir_dia_libre` (20261209170000) al `owner_id` con
+   * `{ academy_id, academia, request_id, tutor_id, tutor, fecha, desde, hasta }`.
+   */
+  academy_day_off_requested: (x) => {
+    const tutor = textoDe(x.p?.tutor);
+    const fechaLibre = diaLibre(x);
+    return {
+      asunto: tutor ? `${primerNombre(tutor)} pidió un día libre` : "Un tutor de tu academia pidió un día libre",
+      familia: "clase",
+      epigrafe: "Academias",
+      titulo: "Petición de día libre",
+      preheader: "Acéptala o recházala desde Horarios.",
+      motivo: "Recibes este correo porque administras una academia en Enséñame Ya.",
+      cuerpo: [
+        parrafo(
+          `${tutor ? `<strong>${esc(tutor)}</strong>` : "Un tutor de tu academia"} pidió no dar clases ${
+            fechaLibre ? `el <strong>${esc(fechaLibre)}</strong>` : "en una fecha de su agenda"
+          }.`,
+        ),
+        parrafo(
+          "Si la aceptas, esa franja se bloquea en su agenda y nadie podrá reservarla. Las reservas que ya tenga ese día no se mueven solas.",
+        ),
+        boton("Revisar la petición", x.url),
+      ],
+    };
+  },
+
+  /**
+   * NTF-46 · la academia resolvió la petición de día libre (RA-14). Dos
+   * plantillas, como NTF-44. Las encola `academia_resolver_peticion`
+   * (20261209170000) al tutor con `{ academy_id, academia, request_id,
+   * aceptada, motivo, fecha, desde, hasta }`. El motivo lo escribe la academia:
+   * siempre por `esc`.
+   */
+  academy_day_off_accepted: (x) => {
+    const academia = academiaDe(x);
+    const fechaLibre = diaLibre(x);
+    const motivo = textoDe(x.p?.motivo);
+    return {
+      asunto: academia ? `${academia} aceptó tu día libre` : "Aceptaron tu día libre",
+      familia: "ok",
+      epigrafe: "Academias",
+      titulo: "Tu día libre está aprobado",
+      preheader: fechaLibre ? `Bloqueamos el ${fechaLibre} en tu agenda.` : "Bloqueamos esa franja en tu agenda.",
+      motivo: "Recibes este correo porque das clases con una academia en Enséñame Ya.",
+      cuerpo: [
+        parrafo(
+          `${academia ? `<strong>${esc(academia)}</strong>` : "Tu academia"} aceptó tu petición. ${
+            fechaLibre ? `El <strong>${esc(fechaLibre)}</strong> queda bloqueado` : "Esa franja queda bloqueada"
+          } en tu agenda y ningún alumno podrá reservarlo.`,
+        ),
+        motivo ? caja(esc(motivo).replace(/\n/g, "<br>"), "ok", "Lo que te dice la academia") : null,
+        boton("Ver mi disponibilidad", x.url),
+      ],
+    };
+  },
+
+  academy_day_off_rejected: (x) => {
+    const academia = academiaDe(x);
+    const fechaLibre = diaLibre(x);
+    const motivo = textoDe(x.p?.motivo);
+    return {
+      asunto: academia ? `${academia} no aceptó tu día libre` : "No aceptaron tu día libre",
+      familia: "alerta",
+      epigrafe: "Academias",
+      titulo: "Tu día libre no se aprobó",
+      preheader: "Tu agenda sigue como estaba.",
+      motivo: "Recibes este correo porque das clases con una academia en Enséñame Ya.",
+      cuerpo: [
+        parrafo(
+          `${academia ? `<strong>${esc(academia)}</strong>` : "Tu academia"} no aceptó tu petición${
+            fechaLibre ? ` para el <strong>${esc(fechaLibre)}</strong>` : ""
+          }. Tu agenda sigue como estaba.`,
+        ),
+        caja(
+          motivo
+            ? esc(motivo).replace(/\n/g, "<br>")
+            : "Si lo necesitas, habla con tu academia o pide otra fecha.",
+          "alerta",
+          motivo ? "Lo que te dice la academia" : null,
+        ),
+        boton("Ver mi disponibilidad", x.url),
+      ],
+    };
+  },
+
+  /**
+   * NTF-47 · la academia cambió el tutor de una reserva (RA-15/16). La encola
+   * `academia_reasignar_reserva` (20261209170200) TRES veces, una por
+   * destinatario, con `{ booking_id, academy_id, tutor_anterior, tutor_nuevo,
+   * de_pago, para }` y `para` = alumno | tutor_anterior | tutor_nuevo.
+   *
+   * El contexto (`x.c`) sale de la reserva YA reasignada, así que `x.c.tutor`
+   * es el tutor NUEVO. Al tutor anterior no se le nombra a nadie: no viaja en
+   * el payload y no hace falta.
+   *
+   * RA-16 · solo si la reserva es DE PAGO el alumno puede cancelar con el
+   * 100 % (`politica_de_baja`, 20261209170200). En una gratuita no se dice: no
+   * hay nada que devolver.
+   */
+  booking_reassigned: (x) => {
+    const para = x.p?.para;
+    const inicio = cuando(x.c.inicio, x.tz);
+    const tarjeta = tarjetaClase({
+      titulo: x.c.clase,
+      tutor: para === "tutor_nuevo" ? x.c.alumno : x.c.tutor,
+      cuando: inicio,
+      duracion: duracion(x.c.duracion_min),
+    });
+
+    if (para === "tutor_anterior") {
+      return {
+        asunto: "Una de tus reservas pasó a otro tutor",
+        familia: "clase",
+        epigrafe: "Academias",
+        titulo: "Ya no das esta mentoría",
+        preheader: "Tu academia asignó la reserva a otro tutor de su equipo.",
+        motivo: "Recibes este correo porque das clases con una academia en Enséñame Ya.",
+        cuerpo: [
+          parrafo(
+            `Tu academia asignó a otro tutor ${
+              x.c.clase ? `la reserva de <strong>${esc(x.c.clase)}</strong>` : "una de tus reservas"
+            }. Sus próximas clases ya no están en tu agenda.`,
+          ),
+          boton("Ver mis reservas", x.url),
+        ],
+      };
+    }
+
+    if (para === "tutor_nuevo") {
+      return {
+        asunto: x.c.clase ? `Te asignaron una reserva de «${x.c.clase}»` : "Te asignaron una reserva",
+        familia: "clase",
+        epigrafe: "Academias",
+        titulo: "Tienes una reserva nueva",
+        preheader: inicio ? `Primera clase: ${inicio}.` : "Revisa las clases que ahora te tocan.",
+        motivo: "Recibes este correo porque das clases con una academia en Enséñame Ya.",
+        cuerpo: [
+          parrafo(
+            `Tu academia te asignó esta reserva${
+              x.c.alumno ? ` de <strong>${esc(x.c.alumno)}</strong>` : ""
+            }. Sus próximas clases ya están en tu agenda.`,
+          ),
+          boton("Ver la reserva", x.url),
+          tarjeta,
+        ],
+      };
+    }
+
+    // Al alumno (y a una fila sin `para`).
+    const dePago = x.p?.de_pago === true;
+    return {
+      asunto: "Tu mentoría tiene un tutor nuevo",
+      familia: "clase",
+      epigrafe: "Cambio de tutor",
+      titulo: x.c.tutor ? `Ahora te enseña ${primerNombre(x.c.tutor)}` : "Tu mentoría cambió de tutor",
+      preheader: dePago
+        ? "Si prefieres no seguir, puedes cancelar con reembolso del 100 %."
+        : "La academia asignó otro tutor a tu reserva.",
+      motivo: "Recibes este correo porque tienes una mentoría reservada con una academia.",
+      cuerpo: [
+        parrafo(
+          `La academia asignó ${
+            x.c.tutor ? `a <strong>${esc(x.c.tutor)}</strong>` : "otro tutor"
+          } a tu reserva. Tus clases siguen en el mismo horario.`,
+        ),
+        dePago
+          ? caja(
+              "Si prefieres no seguir con el cambio, <strong>puedes cancelar con reembolso del 100 %</strong> desde el detalle de tu reserva.",
+              "clase",
+              "Puedes cancelar sin perder dinero",
+            )
+          : null,
+        boton("Ver mi reserva", x.url),
+        tarjeta,
+      ],
+    };
+  },
+
+  // ── Academias · L3 (NTF-49 y NTF-50) · agenda asignada (RA-24/25) ────────
+  //
+  // Las dos van SOLO al alumno (`para: 'alumno'`) y las encola la academia, no
+  // el alumno: son clases OBLIGATORIAS (`bookings.mandatory`), que él no puede
+  // cancelar ni reagendar. El nombre de la academia viaja en `p.academia` desde
+  // 20261209180200 (`academiaDe`); las filas encoladas antes no lo traen y el
+  // texto se sostiene con «Tu academia» (`quienAsigna`). Las fechas salen del
+  // contexto (`x.c.fechas`, las sesiones no canceladas).
+
+  /**
+   * NTF-49 · la academia le asignó un horario. La encola
+   * `academia_asignar_horario` (20261209180200) con `{ booking_id, academy_id,
+   * academia, product_id, de_pago, sesiones, para }`. Si es DE PAGO, el botón principal
+   * es pagar (`/reservas/<id>/pagar`, RA-25): la reserva queda en
+   * `pending_payment` y no caduca.
+   */
+  academy_schedule_assigned: (x) => {
+    const quien = quienAsigna(x);
+    const dePago = x.p?.de_pago === true;
+    const n = typeof x.p?.sesiones === "number" && x.p.sesiones > 0 ? x.p.sesiones : null;
+    const clases = n === null ? "un horario de clases" : n === 1 ? "1 clase" : `${n} clases`;
+    const fechas = fechasDe(x);
+    const primera = cuando(x.c.fechas?.[0]?.inicio ?? x.c.inicio, x.tz);
+    const importe = dinero(x.c.importe, x.c.moneda);
+    const pagar = enlacePagar(x);
+    return {
+      asunto: dePago
+        ? x.c.clase
+          ? `${quien} te asignó «${x.c.clase}»: falta el pago`
+          : `${quien} te asignó un horario: falta el pago`
+        : x.c.clase
+          ? `${quien} te asignó «${x.c.clase}»`
+          : `${quien} te asignó un horario de clases`,
+      familia: dePago ? "alerta" : "clase",
+      epigrafe: "Academias",
+      titulo: dePago ? "Tu horario está listo: falta el pago" : "Ya tienes tu horario",
+      preheader: dePago
+        ? `Paga para confirmar tus clases${primera ? `. La primera es el ${primera}` : ""}.`
+        : primera
+          ? `Tus clases ya están confirmadas. La primera es el ${primera}.`
+          : "Tus clases ya están confirmadas.",
+      motivo: "Recibes este correo porque eres alumno de una academia en Enséñame Ya.",
+      cuerpo: [
+        parrafo(
+          `${esc(quien)} te asignó <strong>${esc(clases)}</strong>${
+            x.c.clase ? ` de <strong>${esc(x.c.clase)}</strong>` : ""
+          }${x.c.tutor ? ` con <strong>${esc(x.c.tutor)}</strong>` : ""}.`,
+        ),
+        dePago
+          ? caja(
+              `${importe ? `Para confirmarlas falta el pago de <strong>${esc(importe)}</strong>.` : "Para confirmarlas falta el pago."} Tu lugar no caduca, pero las clases no quedan confirmadas hasta que pagues.`,
+              "alerta",
+              "Falta el pago",
+            )
+          : parrafo("Ya están confirmadas: no tienes que pagar nada."),
+        dePago && pagar ? boton("Pagar mis clases", pagar) : boton("Ver mis clases", x.url),
+        dePago && pagar ? enlaceSecundario("Ver el detalle de la reserva", x.url) : null,
+        tarjetaClase({
+          titulo: x.c.clase,
+          tutor: x.c.tutor,
+          cuando: primera,
+          duracion: duracion(x.c.duracion_min),
+          importe: dePago ? importe : null,
+        }),
+        fechas.length > 1 ? caja(fechas.map(esc).join("<br>"), "clase", "Tus fechas") : null,
+        nota(
+          "Son clases obligatorias de tu academia: no se pueden cancelar ni cambiar de hora desde tu cuenta. Si necesitas mover una, habla con tu academia.",
+        ),
+      ],
+    };
+  },
+
+  /**
+   * NTF-50 · cambió o se canceló su horario asignado. La encola
+   * `academia_editar_asignacion` (20261209180200, que añade `academia`) con `cambio`:
+   *  · `movida` → `sesiones: [{ sesion, antes, ahora }]` (ISO en UTC);
+   *  · `cancelada` → `todas`, `sesiones: [iso]`, `de_pago`, `reembolso`
+   *    (unidades mínimas, en la moneda de la reserva) y `motivo`, que lo
+   *    escribe la academia: siempre por `esc`.
+   */
+  academy_schedule_changed: (x) => {
+    const quien = quienAsigna(x);
+    const crudas = Array.isArray(x.p?.sesiones) ? (x.p.sesiones as unknown[]) : [];
+
+    if (x.p?.cambio === "cancelada") {
+      const todas = x.p?.todas === true;
+      const canceladas = crudas
+        .map((s) => cuando(s, x.tz))
+        .filter((s): s is string => Boolean(s));
+      const r = typeof x.p?.reembolso === "number" && x.p.reembolso > 0 ? x.p.reembolso : null;
+      const reembolso = r === null ? null : dinero(r, x.c.moneda);
+      const motivo = textoDe(x.p?.motivo);
+      return {
+        asunto: todas
+          ? `${quien} canceló tu horario de clases`
+          : canceladas.length === 1
+            ? `${quien} canceló una de tus clases`
+            : `${quien} canceló algunas de tus clases`,
+        familia: "alerta",
+        epigrafe: "Academias",
+        titulo: todas ? "Se canceló tu horario" : "Se cancelaron clases de tu horario",
+        preheader: reembolso
+          ? `Te devolvemos ${reembolso}.`
+          : todas
+            ? "Ya no tienes clases asignadas en este horario."
+            : "El resto de tu horario sigue igual.",
+        motivo: "Recibes este correo porque eres alumno de una academia en Enséñame Ya.",
+        cuerpo: [
+          parrafo(
+            todas
+              ? `${esc(quien)} canceló tu horario${x.c.clase ? ` de <strong>${esc(x.c.clase)}</strong>` : ""}. Las clases que quedaban ya no están en tu agenda.`
+              : `${esc(quien)} canceló ${canceladas.length === 1 ? "una clase" : "algunas clases"} de tu horario${x.c.clase ? ` de <strong>${esc(x.c.clase)}</strong>` : ""}. El resto sigue igual.`,
+          ),
+          canceladas.length > 0
+            ? caja(canceladas.map(esc).join("<br>"), "alerta", canceladas.length === 1 ? "Clase cancelada" : "Clases canceladas")
+            : null,
+          motivo ? caja(esc(motivo).replace(/\n/g, "<br>"), "clase", "Lo que te dice la academia") : null,
+          reembolso
+            ? caja(
+                `Te devolvemos <strong>${esc(reembolso)}</strong>. No tienes que pedirlo.`,
+                "ok",
+                "Tu reembolso",
+              )
+            : null,
+          boton("Ver mi reserva", x.url),
+        ],
+      };
+    }
+
+    // `movida` (y una fila sin `cambio`, que solo puede ser de las movidas).
+    const cambios = crudas.flatMap((s) => {
+      if (!s || typeof s !== "object") return [];
+      const o = s as { antes?: unknown; ahora?: unknown };
+      const antes = cuando(o.antes, x.tz);
+      const ahora = cuando(o.ahora, x.tz);
+      return ahora ? [antes ? `${esc(antes)} → <strong>${esc(ahora)}</strong>` : `<strong>${esc(ahora)}</strong>`] : [];
+    });
+    return {
+      asunto:
+        cambios.length === 1
+          ? `${quien} cambió la hora de una de tus clases`
+          : `${quien} cambió la hora de tus clases`,
+      familia: "clase",
+      epigrafe: "Academias",
+      titulo: "Cambió tu horario",
+      preheader: "Revisa las nuevas horas de tus clases.",
+      motivo: "Recibes este correo porque eres alumno de una academia en Enséñame Ya.",
+      cuerpo: [
+        parrafo(
+          `${esc(quien)} cambió la hora de ${cambios.length === 1 ? "una clase" : "algunas clases"} de tu horario${
+            x.c.clase ? ` de <strong>${esc(x.c.clase)}</strong>` : ""
+          }. Las demás siguen igual.`,
+        ),
+        // Cada línea ya trae su `esc` dentro (la flecha y el <strong> son nuestros).
+        cambios.length > 0 ? caja(cambios.join("<br>"), "clase", "Nuevas horas") : null,
+        boton("Ver mi reserva", x.url),
+        nota(
+          "Son clases obligatorias de tu academia: si la nueva hora no te sirve, habla con tu academia.",
+        ),
       ],
     };
   },

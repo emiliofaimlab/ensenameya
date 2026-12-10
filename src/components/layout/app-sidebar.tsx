@@ -21,6 +21,7 @@ import {
   LayoutDashboardIcon,
   LogOutIcon,
   MailIcon,
+  MessageSquareIcon,
   MegaphoneIcon,
   NewspaperIcon,
   PercentIcon,
@@ -43,6 +44,7 @@ import { cn } from "@/lib/utils";
 import { PanelCounter } from "@/components/layout/panel-controls";
 import { SignOutDialog } from "@/components/layout/sign-out-dialog";
 import { useMiAcademia } from "@/components/academia/mi-academia";
+import { useTutorDeAcademia } from "@/components/layout/tutor-de-academia";
 
 export type SidebarItem = {
   href: string;
@@ -387,6 +389,11 @@ export const ACADEMIA_ITEMS: Item[] = [
   { href: "/academia/perfil", label: "Perfil", icon: Building2Icon },
   { href: "/academia/tutores", label: "Tutores", icon: UsersIcon },
   { href: "/academia/alumnos", label: "Alumnos", icon: GraduationCapIcon },
+  { href: "/academia/ofertas", label: "Ofertas", icon: BookOpenIcon },
+  { href: "/academia/horarios", label: "Horarios", icon: CalendarPlusIcon },
+  { href: "/academia/reservas", label: "Reservas", icon: TicketIcon },
+  { href: "/academia/chat", label: "Chat", icon: MessageSquareIcon },
+  { href: "/academia/ingresos", label: "Ingresos", icon: WalletIcon },
 ];
 
 /**
@@ -401,6 +408,36 @@ const MI_ACADEMIA_ITEM: Item = {
   label: "Mi academia",
   icon: Building2Icon,
 };
+
+/**
+ * L3 · lo que NO ve el tutor de una academia (REQUERIMIENTOS §5 «Panel del
+ * tutor de academia»): Mis mentorías (no crea ni edita: lo hace la academia, y
+ * `products/new|edit` lo devuelven a `/tutor`), Mis pagos y el subnivel «Tus
+ * ingresos» (cobra la academia, no él) y «Invita y gana». Por `href`, de
+ * primer nivel o de subnivel.
+ *
+ * Se filtra AQUÍ, en el cliente, y no en el servidor: `TUTOR_ITEMS` es una
+ * referencia de cliente y en el servidor no es un array (ver la cabecera de
+ * `lib/auth/panel-items.ts`). Quién es tutor de academia lo dice el contexto de
+ * `(app)/layout.tsx`, ya resuelto en servidor para TODA el área autenticada
+ * (también `/account`, `/referidos`, `/pagos`…, que pintan el menú de tutor).
+ */
+const OCULTOS_TUTOR_DE_ACADEMIA = new Set([
+  "/tutor/products",
+  "/tutor/payouts",
+  "/tutor#tus-ingresos",
+  "/referidos",
+]);
+
+function sinLoDelIndependiente(items: Item[]): Item[] {
+  return items
+    .filter((i) => !OCULTOS_TUTOR_DE_ACADEMIA.has(i.href))
+    .map((i) =>
+      i.children
+        ? { ...i, children: i.children.filter((c) => !OCULTOS_TUTOR_DE_ACADEMIA.has(c.href)) }
+        : i,
+    );
+}
 
 /** Pega `?<query>` a un enlace del menú, respetando un `#ancla` o una `?` previa. */
 function conQuery(href: string, query?: string): string {
@@ -514,10 +551,18 @@ export function AppSidebar({
   // en el propio portal (su primer ítem es `/academia`). Se compara por `href`
   // y no por identidad del array: ver la cabecera de `lib/auth/panel-items.ts`.
   const miAcademia = useMiAcademia();
-  const items =
-    miAcademia && itemsDelPanel[0]?.href !== "/academia"
-      ? [...itemsDelPanel, MI_ACADEMIA_ITEM]
+  // L3 · el tutor de academia, sin lo del independiente. Solo sobre el menú de
+  // tutor (su primer ítem es `/tutor`): el contexto lo pone `(app)/layout.tsx`
+  // y vale para todo el área, también fuera de `/tutor`.
+  const tutorDeAcademia = useTutorDeAcademia();
+  const delPanel =
+    tutorDeAcademia && itemsDelPanel[0]?.href === "/tutor"
+      ? sinLoDelIndependiente(itemsDelPanel)
       : itemsDelPanel;
+  const items =
+    miAcademia && delPanel[0]?.href !== "/academia"
+      ? [...delPanel, MI_ACADEMIA_ITEM]
+      : delPanel;
 
   // El ítem más específico que casa con la ruta. `-1` = ninguno (rutas del área
   // autenticada que no están en el menú); entonces no se marca nada, como antes.

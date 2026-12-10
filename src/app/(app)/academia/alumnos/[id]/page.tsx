@@ -2,7 +2,7 @@ import { notFound } from "next/navigation";
 
 import { requireAcademiaPropia } from "@/lib/auth/academia";
 import { getFormatoHora, getUserTimezone } from "@/lib/auth/server";
-import { BOOKING_STATUS_LABEL, formatSessionTime, formatShortDate } from "@/lib/booking";
+import { formatSessionTime, formatShortDate } from "@/lib/booking";
 import { formatMoney } from "@/lib/catalog/format";
 import { createClient } from "@/lib/supabase/server";
 import { cn } from "@/lib/utils";
@@ -10,27 +10,26 @@ import { enlaceAcademia } from "@/components/academia/enlaces";
 import { AcademiaShell } from "@/components/layout/academia-shell";
 import {
   PanelCard,
+  PanelCardTitle,
   StatusPill,
-  type PillTone,
 } from "@/components/layout/panel-shell";
+import type { Database } from "@/lib/database.types";
 import { StudentAvatar } from "../../../tutor/student-avatar";
 import { BajaAlumno } from "../baja-alumno";
 import { ESTADO_ALUMNO, nombreDeAlumno, type Alumno } from "../estados";
+import { ASIGNADA, estadoDeReserva } from "../../reservas/estados";
+import { AsignarHorario } from "./asignar-horario";
+import { Asignaciones } from "./asignaciones";
+import { EDITABLE, type Asignacion, type OfertaAsignable } from "./asignacion";
+
+type Asistencia = Database["public"]["Functions"]["academia_asistencia"]["Returns"][number];
+type Oferta = Database["public"]["Functions"]["academia_ofertas"]["Returns"][number];
+type Sesion = Database["public"]["Functions"]["academia_reserva_sesiones"]["Returns"][number];
 
 /** Título fijo, sin el nombre: acaba en el historial (igual que la ficha del tutor). */
 export const metadata = { title: "Alumno · Mi academia · Enséñame Ya" };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-const BOOKING_PILL: Record<string, PillTone> = {
-  confirmed: "green",
-  in_progress: "green",
-  pending_acceptance: "blue",
-  completed: "neutral",
-  cancelled: "red",
-  refunded: "red",
-  pending_payment: "neutral",
-};
 
 /*
  * ═══════════════════════════════════════════════════════════════════════════
@@ -45,9 +44,11 @@ const BOOKING_PILL: Record<string, PillTone> = {
  *  la academia dentro, así que un id de otra academia simplemente no aparece
  *  y es un 404.
  *
- *  ⚠️ L3 cuelga aquí «Asignar horario» (REQUERIMIENTOS §5, RA-23..25). Las
- *  filas de reserva no enlazan todavía: el detalle de la reserva del portal
- *  (`/academia/reservas/[id]`) llega con el Lote 2.
+ *  L3 · «Horario asignado» (REQUERIMIENTOS §5, RA-24/25): el formulario
+ *  (`asignar-horario.tsx` → `/api/academia/asignaciones`) y las asignaciones
+ *  del alumno de `academia_asistencia` con sus acciones (`asignaciones.tsx` →
+ *  `/api/academia/asignaciones/editar`). Las sesiones de cada asignación viva
+ *  salen de `academia_reserva_sesiones`: un peldaño más, solo si hay vivas.
  * ═══════════════════════════════════════════════════════════════════════════
  */
 export default async function AcademiaAlumnoPage({
@@ -76,12 +77,26 @@ export default async function AcademiaAlumnoPage({
   if (!alumno) notFound();
 
   // Sin perfil (invitado sin cuenta) no puede tener reservas: ni se pregunta.
-  const { data: reservasData, error: errorReservas } = alumno.profile_id
-    ? await supabase.rpc("academia_reservas", {
-        p_academy: academyId,
-        p_filtros: { alumno: alumno.profile_id },
-      })
-    : { data: [], error: null };
+  // Las asignaciones (L3 · `academia_asistencia`) y las ofertas asignables
+  // salen en la MISMA rama que las reservas: un peldaño, no tres.
+  const profileId = alumno.profile_id;
+  const [reservasRes, asistenciaRes, ofertasRes] = profileId
+    ? await Promise.all([
+        supabase.rpc("academia_reservas", {
+          p_academy: academyId,
+          p_filtros: { alumno: profileId },
+        }),
+        supabase.rpc("academia_asistencia", { p_academy: academyId, p_alumno: profileId }),
+        alumno.status === "active"
+          ? supabase.rpc("academia_ofertas", { p_academy: academyId })
+          : Promise.resolve({ data: [] as Oferta[], error: null }),
+      ])
+    : [
+        { data: [], error: null },
+        { data: [] as Asistencia[], error: null },
+        { data: [] as Oferta[], error: null },
+      ];
+  const { data: reservasData, error: errorReservas } = reservasRes;
   if (errorReservas) {
     console.error(
       "[academia/alumnos/[id]] academia_reservas:",
@@ -90,6 +105,70 @@ export default async function AcademiaAlumnoPage({
     );
   }
   const reservas = reservasData ?? [];
+
+  // Regla de oro 10: con error, «no tiene horarios asignados» sería mentira.
+  const errorAsistencia = asistenciaRes.error;
+  if (errorAsistencia)
+    console.error("[academia/alumnos/[id]] academia_asistencia:", errorAsistencia.code, errorAsistencia.message);
+  if (ofertasRes.error)
+    console.error("[academia/alumnos/[id]] academia_ofertas:", ofertasRes.error.code, ofertasRes.error.message);
+
+  // RA-24 · solo las ofertas «La asigna la academia», activas y 1:1.
+  const ofertas: OfertaAsignable[] = ((ofertasRes.data ?? []) as Oferta[])
+    .filter((o) => o.assignment_mode === "assigned" && o.status === "active" && o.pricing_model !== "group")
+    .map((o) => ({
+      id: o.id,
+      title: o.title,
+      tutorName: o.tutor_name,
+      pricingModel: o.pricing_model,
+      priceAmount: Number(o.price_amount ?? 0),
+      currency: o.currency,
+      packageNumSessions: o.package_num_sessions,
+      sessionDurationMin: o.session_duration_min,
+    }));
+
+  // Las sesiones de las asignaciones vivas: hacen falta para mover o cancelar
+  // (`academia_reserva_sesiones`, porque `sessions` es de participante).
+  const asistencia = (asistenciaRes.data ?? []) as Asistencia[];
+  const vivas = asistencia.filter((x) => EDITABLE.has(x.booking_status) && x.pendientes > 0);
+  const sesionesDe = await Promise.all(
+    vivas.map((x) =>
+      supabase.rpc("academia_reserva_sesiones", { p_academy: academyId, p_booking: x.booking_id }),
+    ),
+  );
+  const ahora = new Date().getTime();
+  const futurasPor = new Map<string, { futuras: { id: string; startAt: string }[]; fallo: boolean }>();
+  vivas.forEach((x, i) => {
+    const r = sesionesDe[i];
+    if (r.error)
+      console.error("[academia/alumnos/[id]] academia_reserva_sesiones:", r.error.code, r.error.message);
+    futurasPor.set(x.booking_id, {
+      fallo: Boolean(r.error),
+      futuras: ((r.data ?? []) as Sesion[])
+        .filter((s) => s.status === "scheduled" && Date.parse(s.start_at) > ahora)
+        .sort((p, q) => p.start_at.localeCompare(q.start_at))
+        .map((s) => ({ id: s.id, startAt: s.start_at })),
+    });
+  });
+  const asignaciones: Asignacion[] = asistencia.map((x) => ({
+    bookingId: x.booking_id,
+    title: x.title ?? "Mentoría",
+    status: x.booking_status,
+    totalAmount: Number(x.total_amount ?? 0),
+    currency: x.currency,
+    sesiones: x.sesiones,
+    completadas: x.completadas,
+    ausencias: x.ausencias,
+    canceladas: x.canceladas,
+    pendientes: x.pendientes,
+    primera: x.primera,
+    ultima: x.ultima,
+    futuras: futurasPor.get(x.booking_id)?.futuras ?? [],
+    sinSesiones: futurasPor.get(x.booking_id)?.fallo ?? false,
+  }));
+  const enlacesReserva = Object.fromEntries(
+    asignaciones.map((x) => [x.bookingId, enlaceAcademia(`/academia/reservas/${x.bookingId}`, verComoId)]),
+  );
 
   const nombre = nombreDeAlumno(alumno);
   const estado = ESTADO_ALUMNO[alumno.status] ?? ESTADO_ALUMNO.removed;
@@ -164,6 +243,48 @@ export default async function AcademiaAlumnoPage({
         />
       </div>
 
+      {/* L3 · A3b · RA-24/25 · «Horario asignado». */}
+      <PanelCard className="flex flex-col gap-4">
+        <PanelCardTitle>Horario asignado</PanelCardTitle>
+        {alumno.status === "active" && profileId ? (
+          ofertasRes.error ? (
+            <p className="text-[13px] text-[#bf3333]">
+              No pudimos cargar tus ofertas. Recarga la página para asignar un horario.
+            </p>
+          ) : (
+            <AsignarHorario
+              academyId={academyId}
+              alumnoId={profileId}
+              ofertas={ofertas}
+              tz={tz}
+              formato={formato}
+            />
+          )
+        ) : (
+          <p className="text-[13px] text-[#6b6b6b]">
+            {alumno.status === "removed"
+              ? "Está dado de baja: no se le pueden asignar horarios."
+              : "Podrás asignarle un horario cuando se registre y entre a tu lista."}
+          </p>
+        )}
+        <hr className="border-[#e0e0e0]" />
+        {errorAsistencia ? (
+          <p className="text-[13px] text-[#bf3333]">
+            No pudimos cargar sus horarios asignados. Recarga la página; si
+            vuelve a fallar, escríbenos a soporte.
+          </p>
+        ) : (
+          <Asignaciones
+            academyId={academyId}
+            asignaciones={asignaciones}
+            tz={tz}
+            formato={formato}
+            esDueno={!verComoId}
+            enlaces={enlacesReserva}
+          />
+        )}
+      </PanelCard>
+
       <PanelCard>
         <h2 className="text-base font-semibold text-[#19191f]">Reservas</h2>
         {errorReservas ? (
@@ -201,11 +322,12 @@ export default async function AcademiaAlumnoPage({
                     </p>
                   </div>
                   <div className="flex items-center gap-2">
+                    {r.mandatory ? <StatusPill tone="gray">{ASIGNADA}</StatusPill> : null}
                     {r.needs_reassignment ? (
                       <StatusPill tone="amber">Sin tutor</StatusPill>
                     ) : null}
-                    <StatusPill tone={BOOKING_PILL[r.status] ?? "neutral"}>
-                      {BOOKING_STATUS_LABEL[r.status]}
+                    <StatusPill tone={estadoDeReserva(r).tone}>
+                      {estadoDeReserva(r).label}
                     </StatusPill>
                   </div>
                 </li>

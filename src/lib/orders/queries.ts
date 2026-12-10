@@ -122,14 +122,16 @@ export async function resolveOrder(orderId: string): Promise<PedidoResuelto | nu
   const { data: lineas } = await supabase
     .from("bookings")
     .select(
-      "id, status, product_id, session_duration_min, payer_country, products(title, tutor_id, auto_accept_bookings, requirements), sessions(start_at, status), payments(gross_amount, credit_amount, service_fee_amount, currency)",
+      "id, status, tutor_id, product_id, session_duration_min, payer_country, products(title, auto_accept_bookings, requirements), sessions(start_at, status), payments(gross_amount, credit_amount, service_fee_amount, currency)",
     )
     .eq("order_id", orderId);
 
   const filas = lineas ?? [];
   const nombres = await tutorNames(
     base,
-    filas.map((b) => b.products?.tutor_id),
+    // L2 · `bookings.tutor_id`: tras una reasignación (RA-15) el del producto
+    // ya no es quien da la clase.
+    filas.map((b) => b.tutor_id),
   );
 
   const resueltas: LineaResuelta[] = filas.map((b) => {
@@ -142,7 +144,7 @@ export async function resolveOrder(orderId: string): Promise<PedidoResuelto | nu
     // `unique`, esto pasaría a ser un array y el cambio de forma se propagaría
     // por todo el código que lo lee (Doc 23 §23.3.1).
     const pago = b.payments ?? null;
-    const tutorId = b.products?.tutor_id ?? null;
+    const tutorId = b.tutor_id ?? null;
     return {
       bookingId: b.id,
       status: b.status,

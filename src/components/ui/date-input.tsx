@@ -41,12 +41,15 @@ export function DateInput({
   onChange,
   min,
   required,
+  disabled,
 }: {
   id?: string;
   value: string;
   onChange: (iso: string) => void;
   min?: string;
   required?: boolean;
+  /** Mientras el formulario guarda: bloquea el texto Y el botón del calendario. */
+  disabled?: boolean;
 }) {
   const picker = useRef<HTMLInputElement>(null);
   const [text, setText] = useState(toDMY(value));
@@ -68,6 +71,7 @@ export function DateInput({
         placeholder="DD/MM/AAAA"
         value={text}
         required={required}
+        disabled={disabled}
         aria-invalid={invalid || undefined}
         onChange={(e) => {
           const t = mask(e.target.value);
@@ -80,7 +84,8 @@ export function DateInput({
       <button
         type="button"
         aria-label="Abrir calendario"
-        className="absolute inset-y-0 right-0 flex w-9 items-center justify-center text-muted-foreground hover:text-foreground"
+        disabled={disabled}
+        className="absolute inset-y-0 right-0 flex w-9 items-center justify-center text-muted-foreground hover:text-foreground disabled:pointer-events-none disabled:opacity-50"
         onClick={() => picker.current?.showPicker?.()}
       >
         <CalendarIcon className="size-4" />
@@ -90,6 +95,7 @@ export function DateInput({
         type="date"
         tabIndex={-1}
         aria-hidden
+        disabled={disabled}
         min={min}
         value={iso}
         onChange={(e) => {

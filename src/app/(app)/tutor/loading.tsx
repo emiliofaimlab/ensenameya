@@ -22,6 +22,10 @@ import { PageLoading } from "@/components/layout/page-loading";
  * —no de un efecto—, así que este esqueleto y la pantalla de verdad calculan lo
  * mismo y el menú no brinca al hidratar. Si algún día ese estado pasara a
  * calcularse después de montar, este fichero es el que lo delata.
+ *
+ * L3 · y SIN lo del independiente para el tutor de academia (Mis mentorías,
+ * Mis pagos, referidos), también sin pasarle nada: lo decide el contexto de
+ * `(app)/layout.tsx`, que envuelve a este esqueleto igual que a la pantalla.
  */
 export default function TutorLoading() {
   return (

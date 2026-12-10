@@ -3,7 +3,7 @@
 import { useRef, useState } from "react";
 import Link from "next/link";
 import { toast } from "sonner";
-import { TriangleAlertIcon } from "lucide-react";
+import { InfoIcon, TriangleAlertIcon } from "lucide-react";
 
 import { createClient } from "@/lib/supabase/client";
 import { horasSemana, type Rule } from "@/lib/availability";
@@ -33,6 +33,10 @@ import { TutorProfileBasics } from "@/components/tutor/profile-basics";
 // `first-product-form.tsx` se borró porque llevaba meses quedándose atrás.
 import { ProductForm } from "../products/product-form";
 import { AvailabilityManager } from "../availability/availability-manager";
+import {
+  PedirDiaLibre,
+  type PeticionDiaLibre,
+} from "../availability/pedir-dia-libre";
 import {
   VerificationForm,
   type DocState,
@@ -126,6 +130,7 @@ export function TutorOnboardingForm({
   productCount: productCount0,
   rules,
   rulesUsedBy,
+  academia = null,
 }: {
   userId: string;
   exists: boolean;
@@ -161,6 +166,18 @@ export function TutorOnboardingForm({
   rules: Rule[];
   /** N-04 · `rule_id` → mentorías que la usan; el gestor avisa antes de borrar. */
   rulesUsedBy: Record<string, string[]>;
+  /**
+   * L2 · RA-14 · si su agenda la pone una academia (`tutor_profiles.academy_id`
+   * no nulo), el paso 4 la enseña en solo lectura con «Pedir día libre». La RLS
+   * ya le cierra la escritura: los botones de siempre fallarían al pulsarlos.
+   */
+  academia?: {
+    academia: string;
+    /** Baja (RA-17) o rechazo: sigue en solo lectura, pero sin «Pedir día libre». */
+    activo: boolean;
+    peticiones: PeticionDiaLibre[];
+    errorPeticiones: boolean;
+  } | null;
 }) {
   const { step: pasoBruto, setStep, finish } = useWizardStep("tutor", initialStep);
 
@@ -492,7 +509,8 @@ export function TutorOnboardingForm({
       // 28-ago · foto y biografía dejaron de bloquear el paso 1, así que ahora
       // se puede llegar hasta aquí sin ellas. Van las primeras porque son la
       // ficha: sin cara ni texto no hay nada que aprobar ni que enseñar.
-      !avatar || !bio.trim()
+      // L3 · RA-04 · al tutor de academia no se le exigen foto ni biografía.
+      (!avatar || !bio.trim()) && !academia
         ? `Te falta ${!avatar && !bio.trim() ? "la foto de perfil y la biografía" : !avatar ? "la foto de perfil" : "la biografía"}. No aprobamos un perfil sin ellas; se completan desde «Verificación».`
         : null,
       // El expediente de identidad ya salió hacia el admin (lo manda
@@ -505,13 +523,16 @@ export function TutorOnboardingForm({
       // R29-02 · fuera del asistente este enlace es obligatorio para poder
       // enviar a revisión; aquí no se bloquea —ningún paso del asistente
       // bloquea— pero sí se dice, y allí seguirá esperándole el mismo aviso.
-      (enlacesGuardados ?? socials.length) === 0
+      // L3 · RA-04 · ni portafolio ni mentoría al tutor de academia: solo la
+      // identidad, y las ofertas las crea su academia.
+      (enlacesGuardados ?? socials.length) === 0 && !academia
         ? "No dejaste ningún enlace de portafolio. Forma parte de lo que revisamos; se agrega desde «Verificación»."
         : null,
-      productCount === 0
+      productCount === 0 && !academia
         ? "Te falta tu primera mentoría. Puedes crearla cuando quieras desde «Mis mentorías», pero hasta que exista no podemos aprobar tu perfil."
         : null,
-      rules.length === 0
+      // L2 · al tutor de academia la agenda se la pone ella: no es SU pendiente.
+      rules.length === 0 && !academia
         ? "No has marcado ningún horario. Aunque aprobemos tu perfil, nadie podrá reservarte hasta que agregues al menos una franja en «Disponibilidad»."
         : null,
     ].filter((t) => t !== null);
@@ -519,7 +540,11 @@ export function TutorOnboardingForm({
     return (
       <WizardDone
         title="¡Listo! Tu perfil pasó a revisión"
-        description="Revisamos tu expediente y te avisamos por correo. Mientras tanto puedes seguir preparando tus mentorías desde tu panel."
+        description={
+          academia
+            ? `Revisamos tu documento de identidad y te avisamos por correo. Tus mentorías y tus horarios los pone ${academia.academia}.`
+            : "Revisamos tu expediente y te avisamos por correo. Mientras tanto puedes seguir preparando tus mentorías desde tu panel."
+        }
         href="/tutor"
       >
         <DoneChecklist
@@ -530,9 +555,14 @@ export function TutorOnboardingForm({
             horas
               ? `Abres ${horas} a la semana`
               : "Sin horarios todavía",
-            productCount > 0
-              ? `${productCount} ${productCount === 1 ? "mentoría creada" : "mentorías creadas"} (en borrador hasta que te aprobemos)`
-              : "Sin mentorías todavía",
+            // L3 · al tutor de academia no se le cuentan mentorías: no las crea.
+            ...(academia
+              ? []
+              : [
+                  productCount > 0
+                    ? `${productCount} ${productCount === 1 ? "mentoría creada" : "mentorías creadas"} (en borrador hasta que te aprobemos)`
+                    : "Sin mentorías todavía",
+                ]),
           ]}
         />
         {/* Todo lo opcional se puede posponer, y eso está bien; lo que no puede
@@ -754,6 +784,69 @@ export function TutorOnboardingForm({
    * quedarse encerrado en el alta por eso; lo que sí hace falta es que sepa qué
    * pierde, y eso se dice aquí y otra vez en la pantalla de cierre.
    */
+  // L2 · RA-14 · tutor de academia: misma pantalla, en solo lectura, y
+  // «Continuar» tampoco se bloquea (no hay nada que él pueda completar aquí).
+  if (step === 4 && academia) {
+    return (
+      <WizardShell
+        step={4}
+        total={total}
+        title="Tu horario de clases"
+        description={
+          academia.activo
+            ? `Tus horarios los pone ${academia.academia}. Están en tu zona horaria (${timezone}) y se muestran a cada alumno en la suya.`
+            : `Ya no perteneces a ${academia.academia}. Estos son los horarios que tenías, en tu zona horaria (${timezone}).`
+        }
+        onBack={back}
+        onNext={next}
+        busy={busy}
+        maxWidth={760}
+      >
+        <div className="flex gap-3 rounded-[16px] border border-[#b2d9ff] bg-[#e5f2ff] p-5">
+          <InfoIcon className="mt-0.5 size-5 shrink-0 text-brand" aria-hidden />
+          {academia.activo ? (
+            <p className="text-[12.5px] text-[#405980]">
+              <strong className="font-semibold">
+                Tus horarios los pone {academia.academia}.
+              </strong>{" "}
+              Si necesitas un día libre o un bloqueo, pídelo aquí abajo o, más
+              tarde, desde «Disponibilidad». Puedes presionar «Continuar».
+            </p>
+          ) : (
+            <p className="text-[12.5px] text-[#405980]">
+              <strong className="font-semibold">
+                Ya no perteneces a {academia.academia}.
+              </strong>{" "}
+              Aquí ves los horarios que tenías, solo para consulta. Puedes
+              presionar «Continuar».
+            </p>
+          )}
+        </div>
+
+        <AvailabilityManager
+          userId={userId}
+          rules={rules}
+          soloLectura
+          vacio={`Todavía no tienes horarios: los pone ${academia.academia}.`}
+        />
+
+        {academia.activo ? (
+          <>
+            {academia.errorPeticiones ? (
+              <p className="text-[13px] text-[#bf3333]">
+                No pudimos cargar tus peticiones. Recarga la página.
+              </p>
+            ) : null}
+            <PedirDiaLibre
+              academia={academia.academia}
+              peticiones={academia.peticiones}
+            />
+          </>
+        ) : null}
+      </WizardShell>
+    );
+  }
+
   if (step === 4) {
     return (
       <WizardShell
@@ -809,7 +902,11 @@ export function TutorOnboardingForm({
       step={total}
       total={total}
       title="Repasa y termina"
-      description="Esto es todo lo que revisamos. Complétalo aquí mismo: lo que dejes a medias no te impide terminar, pero sí que podamos aprobarte."
+      description={
+        academia
+          ? "Solo te pedimos tu documento de identidad. Súbelo aquí mismo y presiona «Finalizar»."
+          : "Esto es todo lo que revisamos. Complétalo aquí mismo: lo que dejes a medias no te impide terminar, pero sí que podamos aprobarte."
+      }
       onBack={back}
       onNext={next}
       nextLabel="Finalizar"
@@ -832,6 +929,9 @@ export function TutorOnboardingForm({
         // bloques al entrar: aquí manda el paso.
         inWizard
         saveRef={guardarVerificacion}
+        // L3 · RA-04 · tutor de academia: el expediente es solo la identidad
+        // (sin portafolio ni mentoría; el bloque `mentoria` no se pinta).
+        soloIdentidad={Boolean(academia)}
         perfil={
           <TutorProfileBasics
             userId={userId}

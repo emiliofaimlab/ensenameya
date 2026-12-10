@@ -41,6 +41,12 @@ type PoliticaDeBaja =
       a_devolver: number;
       tramos: boolean;
       reagendada: boolean;
+      /**
+       * L2 · RA-16 (`20261209170200`): la academia cambió el tutor de una
+       * reserva DE PAGO y aún no empezó la próxima sesión → 100 %. Una
+       * reasignada gratuita llega `false`: no hay nada que devolver.
+       */
+      reasignada?: boolean;
       proxima: string | null;
       moneda: string;
     };
@@ -96,7 +102,7 @@ export default async function CancelBookingPage({
   const { data: booking } = await supabase
     .from("bookings")
     .select(
-      "id, status, num_sessions, products(title, tutor_id, pricing_model), sessions(status)",
+      "id, status, tutor_id, num_sessions, products(title, tutor_id, pricing_model), sessions(status)",
     )
     .eq("id", id)
     .maybeSingle();
@@ -107,12 +113,12 @@ export default async function CancelBookingPage({
 
   // Nombre del tutor y regla de la baja no dependen la una de la otra.
   const [names, { data: politicaRaw, error: politicaError }, { data: pago }] = await Promise.all([
-    tutorNames(supabase, [booking.products?.tutor_id]),
+    tutorNames(supabase, [booking.tutor_id]),
     supabase.rpc("politica_de_baja", { p_booking: booking.id }),
     // Lo pagado con saldo no vuelve a la tarjeta (`reembolsar_con_credito`).
     supabase.from("payments").select("credit_amount").eq("booking_id", booking.id).maybeSingle(),
   ]);
-  const tutor = names.get(booking.products?.tutor_id ?? "");
+  const tutor = names.get(booking.tutor_id ?? "");
   const grupal = booking.products?.pricing_model === "group";
   // Si la RPC falla no se ofrece la baja: mejor no pintar el botón que
   // prometer un monto que nadie ha calculado.
@@ -161,7 +167,11 @@ export default async function CancelBookingPage({
     <PanelShell
       back={{ href: `/reservas/${id}`, label: "Volver al detalle" }}
       title={grupal ? "Darme de baja" : "Cancelar reserva"}
-      description={`${tutor ? `${booking.products?.title} · con ${tutor}. ` : ""}Revisa la política antes de confirmar. El reembolso depende de cuánto falte para ${grupal ? "la primera fecha" : "tu próxima sesión"}.`}
+      description={`${tutor ? `${booking.products?.title} · con ${tutor}. ` : ""}Revisa la política antes de confirmar. ${
+        politica.reasignada
+          ? "Como tu academia cambió el tutor, el reembolso no depende de cuánto falte."
+          : `El reembolso depende de cuánto falte para ${grupal ? "la primera fecha" : "tu próxima sesión"}.`
+      }`}
     >
 
       <section className="rounded-[16px] border border-[#e0e0e0] bg-card p-5">
@@ -219,6 +229,13 @@ export default async function CancelBookingPage({
           <p className="mt-3.5 rounded-[10px] bg-muted px-3.5 py-2.5 text-[13px] text-[#333333]">
             Como el tutor cambió una fecha después de tu inscripción, te
             devolvemos el {P.refundPct.studentEarly} %.
+          </p>
+        ) : null}
+        {politica.reasignada ? (
+          <p className="mt-3.5 rounded-[10px] bg-muted px-3.5 py-2.5 text-[13px] text-[#333333]">
+            Tu academia cambió el tutor de esta reserva. Si prefieres no
+            seguir, la cancelas y te devolvemos el {politica.pct} %, sin importar
+            cuánto falte para la próxima sesión.
           </p>
         ) : null}
       </section>

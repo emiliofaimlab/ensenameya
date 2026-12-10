@@ -371,6 +371,49 @@ Además, el job `expire-stale-bookings` (que se reescribió en `20261209160300`)
 disponibilidad) siguen abiertas al tutor de academia. Se cierran en el Lote 2, con el formulario de
 ofertas.
 
+### 2.7 🟢 Academias · Lote 2 — ejecutado contra dev (9-dic-2026)
+
+Cinco scripts en `scripts/qa/academias-l2-*.sql`, con el mismo patrón que el §2.6: siempre salen por `ROLLBACK_OK` y no dejan datos.
+
+| Script | Qué prueba | Resultado |
+| :-- | :-- | :-- |
+| `dinero-invariante` | Alumno y tutor **independientes** contra `politica_de_baja` y `cancel_booking` (RN-37 y A8). **Se corrió antes y después** de reescribir la política: el `detalle` sale idéntico, carácter por carácter | 12/12 PASS |
+| `horarios` | El tutor de academia no escribe `availability_*` (insert 42501, update/delete 0 filas); el independiente sí. `academia_guardar_horario` conserva `product_availability_rules`. Día libre pedido → aceptado → bloqueo. Tutor dado de baja, alumno, anon, academia suspendida y fecha pasada | 40/40 PASS |
+| `ofertas-chat` | Guardar y cambiar el estado de una oferta (RA-22 sin comisión, `allow_public_offers`, tutor activo). Tablas hijas de `products` cerradas al tutor de academia. Chat de solo lectura que no marca leído. `academia_que_lee` solo responde a los participantes | 28/28 PASS |
+| `reservas` | Reasignar (sin solape, `reassigned_from`, Google Calendar del tutor anterior). Reasignada de pago → el alumno cancela al 100 % (D-2/D-3); gratuita → sin cambios. El owner cancela al 100 % (RA-18) y reagenda como parte tutor. «Sin tutor» solo lo resuelve el owner. La baja retira las propuestas de reagenda y los días libres pendientes. Aislamiento A/B | 24/24 PASS |
+| `ingresos` | El owner **sin** `tutor_profiles` guarda su cuenta con el país de la academia. `build_payout_for_academy` → orden al owner. El tutor independiente no cambia. Tutor que administra una academia de otro país → vetado | 17/17 PASS |
+
+El QA del L1 (`academias.sql`) se repitió tras aplicar las migraciones del L2: 40/40 PASS. Los jobs de `pg_cron` llevan 24 h sin un solo fallo (agregado por `jobname` y `status`).
+
+**Navegador, contra el build** (puerto 3008, «Ver como» desde el admin): se crearon de verdad en dev una franja de horario y una oferta privada gratuita (`QA L2 · Inglés para colegios`, que queda pausada), y la oferta se publicó y se pausó. Reservas, Chat e Ingresos cargan sin errores en la consola ni en el servidor, también en móvil.
+
+**Sin verificar:** con un tutor independiente, que `/tutor/availability` sigue editable en el build (la sesión de prueba había caducado; la RLS sí está cubierta por el SQL). El recorrido de reasignar y reagendar desde la pantalla, porque Academia Piloto no tiene reservas en dev.
+
+### 2.8 🟢 Academias · Lote 3 — ejecutado contra dev (9-dic-2026)
+
+| Script | Qué prueba | Resultado |
+| :-- | :-- | :-- |
+| `academias-l3-dinero-invariante` | `create_booking_line`, `create_booking` y `create_order` del alumno y el tutor **independientes**: precio, cargo del 5 % y `gross = platform_fee + tutor_net + service_fee`. **Corrido antes y después** de aplicar el L3: el `detalle` sale idéntico | 21/21 PASS |
+| `academias-l3-agenda` | Lunes + miércoles durante 4 semanas → 1 reserva, 8 sesiones, `mandatory`. Un choque → lista de conflictos y 0 filas nuevas. Paquete con otro N, más de 52 sesiones y alumno fuera de la lista → error. De pago → `pending_payment` que `expire_stale_bookings` no toca, y un cobro fallido no la cancela. El alumno no cancela ni reagenda (sí con D-2). Editar mueve solo las futuras. Asistencia. Reagendar una reasignada usa la agenda del tutor nuevo. Aislamiento A/B | 23/23 PASS |
+| `academias-l3-tutor` | RA-04: solo `id_document`. El tutor de academia no crea mentorías propias. La baja no manda NTF-03. Invitación aceptada con una cuenta existente y rechazada para un tutor independiente (RA-03). `mi_academia_de_tutor` | 13/13 PASS |
+
+El L1 (`academias.sql`, 40/40) se repitió tras el L3. Los jobs de `pg_cron`: sin fallos.
+
+⚠️ Los cuatro FAIL de la primera corrida eran **del test**: esperaba que `bookings.total_amount` no incluyera el 5 %, y desde el 16-sep sí lo incluye (`subtotal` 2000, `total` 2100). Un alias `a` además chocaba con la variable `A`.
+
+**Navegador, contra el build** (3008, «Ver como»):
+- La oferta de prueba pasó a «La asigna la academia».
+- En el detalle de Laura Iriarte, lunes y miércoles: la previsualización marcó los dos miércoles «Fuera del horario del tutor» y bloqueó «Asignar».
+- Solo lunes: asignada, 2 sesiones confirmadas y gratuitas, también visibles en Reservas.
+- «Mover una sesión» (21 → 28 dic) funciona.
+- Avisos en la cola: NTF-49 y NTF-50 (`movida`) con «Academia Piloto»; NTF-07 al tutor; ni NTF-05 ni NTF-04 al alumno (D-8).
+- Sin errores en la consola ni en el servidor, también en móvil.
+
+**Sin verificar en pantalla** (falta iniciar sesión con esas cuentas):
+- Lo que ve el alumno en «Mis reservas» y en `/app`.
+- El panel de Teresa como tutora de academia: menú, aviso, verificación con solo la identidad y aceptar una invitación.
+- Pagar una asignada de pago.
+
 ## 3. Responsive (US-1601)
 
 Barrido automático de scroll horizontal —el síntoma que delata un layout roto— en **17 rutas** a

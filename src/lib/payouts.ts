@@ -153,11 +153,21 @@ export type MonedaDeCobro = { moneda: string; tasa: number };
  * porque lo que se pierde es una estimación, no un dato del tutor.
  */
 export const monedaDeCobroDelTutor = cache(
-  async (profileId: string): Promise<MonedaDeCobro | null> => {
+  async (
+    profileId: string,
+    /**
+     * L2 · RA-11: el país del ADMINISTRADOR de una academia, que no tiene fila
+     * en `tutor_profiles`. Lo pasa `/academia/ingresos` con el
+     * `payout_country` de `academia_ficha`. Sin él, el de la ficha de tutor,
+     * como siempre.
+     */
+    paisDeLaAcademia?: string | null,
+  ): Promise<MonedaDeCobro | null> => {
     // El país sale de la misma lectura memoizada que ya resolvió la guarda de
     // las dos pantallas (`requireTutorProfile`), así que no cuesta un viaje.
-    const perfil = await leerPerfilDeTutor(profileId);
-    const pais = perfil?.payout_country ?? null;
+    const pais = paisDeLaAcademia
+      ? paisDeLaAcademia
+      : ((await leerPerfilDeTutor(profileId))?.payout_country ?? null);
 
     const supabase = await createClient();
     const [

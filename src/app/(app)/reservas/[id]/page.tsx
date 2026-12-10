@@ -87,8 +87,16 @@ type PoliticaDeBaja =
       permitida: true;
       motivo: null;
       es_tutor: boolean;
+      /** El % que devuelve ESTA baja, ya decidido por la RPC (RN-37, RG-11 o RA-16). */
+      pct?: number;
       /** M13 · RG-11: el tutor movió una fecha después de la inscripción y la baja devuelve el 100 %. */
       reagendada?: boolean;
+      /**
+       * L2 · RA-16: la academia le cambió el tutor a una reserva DE PAGO y la
+       * próxima sesión no ha empezado → la baja devuelve el 100 %. Una
+       * reasignada gratuita llega `false` y no ofrece nada distinto.
+       */
+      reasignada?: boolean;
     };
 
 /** El motivo genérico de la RPC: con él no hay nada útil que explicar. */
@@ -134,7 +142,10 @@ export default async function BookingDetailPage({
       // cuándo se reagendó la fecha y si se canceló. ⚠️ `cancel_reason` NO:
       // el lote 1 (P33) le quitó el SELECT a anon/authenticated, y pedirla
       // tumba la consulta ENTERA con 42501 (también en las 1:1).
-      "id, status, cancel_reason, student_id, product_id, total_amount, currency, num_sessions, session_duration_min, created_at, products(title, tutor_id, requirements, pricing_model, status, capacity), sessions(id, start_at, end_at, status, session_ref, group_class_id, renunciada_at, access_opens_at, access_closes_at, session_reschedules(id, new_start_at, proposed_by, status), group_classes(rescheduled_at, status)), payments(status, gross_amount, currency, paid_at, refunded_amount), reviews(id)",
+      // L3 · `mandatory` + la academia (RA-25): la FK se NOMBRA (regla de oro
+      // 10) para que una tabla puente futura no tumbe la consulta con PGRST201.
+      // `academies` solo deja leer las activas: una suspendida llega `null`.
+      "id, status, tutor_id, needs_reassignment, cancel_reason, student_id, product_id, total_amount, currency, num_sessions, session_duration_min, created_at, mandatory, academies!bookings_academy_id_fkey(name), products(title, tutor_id, requirements, pricing_model, status, capacity), sessions(id, start_at, end_at, status, session_ref, group_class_id, renunciada_at, access_opens_at, access_closes_at, session_reschedules(id, new_start_at, proposed_by, status), group_classes(rescheduled_at, status)), payments(status, gross_amount, currency, paid_at, refunded_amount), reviews(id)",
     )
     .eq("id", id)
     .maybeSingle();
@@ -204,13 +215,17 @@ export default async function BookingDetailPage({
   // no depende de nada de lo anterior, así que no alarga la cascada. Si el
   // estado ya descarta la baja, ni se pregunta.
   const [fichas, codigoRef, { data: politicaRaw }] = await Promise.all([
-    tutorCards(supabase, [booking.products?.tutor_id]),
+    tutorCards(supabase, [booking.tutor_id]),
     codigoParaCompartir(supabase, user.id),
     CANCELLABLE.has(booking.status)
       ? supabase.rpc("politica_de_baja", { p_booking: booking.id })
       : Promise.resolve({ data: null }),
   ]);
-  const ficha = fichas.get(booking.products?.tutor_id ?? "");
+  // RA-17 · tras la baja del tutor, `tutor_id` sigue siendo el que se fue
+  // hasta que la academia reasigne: no se pinta su ficha.
+  const ficha = booking.needs_reassignment
+    ? undefined
+    : fichas.get(booking.tutor_id ?? "");
   const tutor = ficha?.displayName ?? undefined;
 
   // ── EY-220 · el pop-up de reseña al colgar ────────────────────────────────
@@ -319,6 +334,13 @@ export default async function BookingDetailPage({
   // devuelve el 100 %, y eso hay que decirlo donde se ven las fechas.
   const bajaPorReagenda =
     politica?.permitida === true && !politica.es_tutor && politica.reagendada === true;
+  // L2 · RA-16: reasignada y de pago. La RPC ya devuelve el 100 %; aquí solo
+  // se dice, en el mismo sitio y con la misma forma que el aviso de RG-11.
+  const bajaPorReasignacion =
+    politica?.permitida === true && !politica.es_tutor && politica.reasignada === true;
+  // RA-16 · el % lo decide la RPC; `tutorCancels` (también 100) solo de respaldo.
+  const pctReasignacion =
+    (politica?.permitida === true ? politica.pct : undefined) ?? P.refundPct.tutorCancels;
   const reservaCancelada =
     booking.status === "cancelled" || booking.status === "refunded";
   // Lote 11 (M14) · con el ciclo ya empezado no hay baja (RG-16): si el tutor
@@ -354,6 +376,12 @@ export default async function BookingDetailPage({
     esGrupal && inscritos?.data && !inscritos.error
       ? inscritos.data.filter((x) => !x.es_tutor)
       : null;
+  // L3 · RA-24/25 · una clase que asigna la academia. El alumno no la reagenda
+  // (`proponer_reagenda` lo rechaza igual) ni la cancela salvo la excepción
+  // D-2, que ya decide `politica_de_baja`: el botón de baja sigue colgando de
+  // ella y no de esta marca.
+  const obligatoria = booking.mandatory;
+  const academiaNombre = booking.academies?.name ?? "tu academia";
   const motivoSinBaja =
     politica && !politica.permitida && politica.motivo !== MOTIVO_GENERICO
       ? politica.motivo.charAt(0).toUpperCase() + politica.motivo.slice(1)
@@ -413,6 +441,9 @@ export default async function BookingDetailPage({
         </h1>
         <div className="flex flex-wrap items-center gap-2.5">
           <StatusPill>{BOOKING_STATUS_LABEL[booking.status]}</StatusPill>
+          {obligatoria ? (
+            <StatusPill tone="blue">Clase obligatoria · {academiaNombre}</StatusPill>
+          ) : null}
           <p className="text-[13px] text-[#6b6b6b]">
             {booking.products?.pricing_model === "group"
               ? booking.num_sessions > 1
@@ -461,6 +492,22 @@ export default async function BookingDetailPage({
 
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_360px]">
         <div className="flex flex-col gap-5">
+          {bajaPorReasignacion && !bajaPorReagenda ? (
+            <PanelCard className="border-[#f5c97a] bg-[#fff8eb]">
+              <p className="text-[13.5px] text-[#5c4100]">
+                Tu academia cambió el tutor de esta reserva. Si prefieres no
+                seguir, puedes cancelarla y te devolvemos el{" "}
+                {pctReasignacion} %.
+              </p>
+              <Button
+                asChild
+                variant="outline"
+                className="mt-3 h-10 rounded-[8px] px-4 text-[13.5px] text-[#262626]"
+              >
+                <Link href={`/reservas/${booking.id}/cancelar`}>Cancelar reserva</Link>
+              </Button>
+            </PanelCard>
+          ) : null}
           {bajaPorReagenda ? (
             <PanelCard className="border-[#f5c97a] bg-[#fff8eb]">
               <p className="text-[13.5px] text-[#5c4100]">
@@ -592,11 +639,16 @@ export default async function BookingDetailPage({
                       </div>
                       <Reagendar
                         sessionId={s.id}
-                        productId={booking.product_id}
                         soy="student"
                         // RG-11 · en una grupal la hora solo la mueve el tutor
                         // (y `proponer_reagenda` lo rechaza igual).
-                        puedeProponer={!s.group_class_id && puedeReagendar(booking.status, s)}
+                        // L3 · RA-24: tampoco en una obligatoria. Lo que le
+                        // proponga el tutor o la academia sí lo responde.
+                        puedeProponer={
+                          !s.group_class_id &&
+                          !obligatoria &&
+                          puedeReagendar(booking.status, s)
+                        }
                         pendiente={reagendaPendiente(s.session_reschedules)}
                         tz={tz}
                         formato={formato}
@@ -735,8 +787,12 @@ export default async function BookingDetailPage({
             <PanelCard>
               <PanelCardTitle>Termina tu pago</PanelCardTitle>
               <p className="mt-3.5 text-sm text-[#6b6b6b]">
-                Tu horario está reservado, pero el pago quedó a medias. La
-                reserva se libera sola si no se completa.
+                {/* L3 · una obligatoria sin pagar NO caduca
+                    (`expire_stale_bookings` la excluye): decir que «se libera
+                    sola» sería mentira. */}
+                {obligatoria
+                  ? `${academiaNombre === "tu academia" ? "Tu academia" : academiaNombre} te asignó este horario. Tus sesiones ya están apartadas; solo falta el pago.`
+                  : "Tu horario está reservado, pero el pago quedó a medias. La reserva se libera sola si no se completa."}
               </p>
               <Button
                 asChild
@@ -882,7 +938,26 @@ export default async function BookingDetailPage({
           diciendo lo mismo. El botón, desde M26, lo decide `politica_de_baja`. */}
       <PanelCard>
         <PanelCardTitle>Política de cancelación</PanelCardTitle>
-        {esGrupal ? (
+        {/* L3 · RA-24: en una obligatoria los plazos de RN-37 no aplican al
+            alumno; contárselos sería ofrecerle una baja que no existe. Si la
+            excepción D-2 la deja cancelar, vuelve el texto de siempre + el
+            aviso de arriba. */}
+        {obligatoria && !puedeDarseDeBaja ? (
+          <p className="mt-3.5 text-sm text-[#6b6b6b]">
+            Esta clase la asigna {academiaNombre}: no puedes cancelarla ni
+            cambiarle la hora desde aquí. Si necesitas un cambio, habla con tu
+            academia.
+          </p>
+        ) : bajaPorReasignacion && !bajaPorReagenda ? (
+          // RA-16 / D-2 · la academia cambió el tutor: la baja devuelve lo
+          // que diga `politica_de_baja`, no los plazos de RN-37 (que con
+          // menos de 24 h prometerían un reembolso parcial que no aplica).
+          <p className="mt-3.5 text-sm text-[#6b6b6b]">
+            Tu academia cambió el tutor de esta reserva: si cancelas antes de
+            que empiece la próxima sesión, te devolvemos el{" "}
+            {pctReasignacion} %.
+          </p>
+        ) : esGrupal ? (
           // RG-16 y RG-11 · en una grupal los plazos se cuentan desde la
           // primera fecha, y hay dos reglas que en 1:1 no existen.
           <p className="mt-3.5 text-sm text-[#6b6b6b]">
@@ -902,7 +977,7 @@ export default async function BookingDetailPage({
             cancela el tutor, {P.refundPct.tutorCancels} %.
           </p>
         )}
-        {motivoSinBaja ? (
+        {motivoSinBaja && !obligatoria ? (
           <p className="mt-3.5 text-[13px] text-[#6b6b6b]">{motivoSinBaja}.</p>
         ) : null}
         {puedeDarseDeBaja ? (

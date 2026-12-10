@@ -315,7 +315,6 @@ export default async function TutorBookingDetailPage({
                       {grupal ? null : (
                         <Reagendar
                           sessionId={s.id}
-                          productId={booking.product_id}
                           soy="tutor"
                           puedeProponer={puedeReagendar(booking.status, s)}
                           pendiente={reagendaPendiente(s.session_reschedules)}

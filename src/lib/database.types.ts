@@ -435,7 +435,9 @@ export type Database = {
           date: string
           decided_at: string | null
           decided_by: string | null
+          decision_reason: string | null
           end_time: string | null
+          exception_id: string | null
           id: string
           reason: string | null
           start_time: string | null
@@ -450,7 +452,9 @@ export type Database = {
           date: string
           decided_at?: string | null
           decided_by?: string | null
+          decision_reason?: string | null
           end_time?: string | null
+          exception_id?: string | null
           id?: string
           reason?: string | null
           start_time?: string | null
@@ -464,7 +468,9 @@ export type Database = {
           date?: string
           decided_at?: string | null
           decided_by?: string | null
+          decision_reason?: string | null
           end_time?: string | null
+          exception_id?: string | null
           id?: string
           reason?: string | null
           start_time?: string | null
@@ -492,6 +498,13 @@ export type Database = {
             columns: ["decided_by"]
             isOneToOne: false
             referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "availability_requests_exception_id_fkey"
+            columns: ["exception_id"]
+            isOneToOne: false
+            referencedRelation: "availability_exceptions"
             referencedColumns: ["id"]
           },
           {
@@ -564,6 +577,7 @@ export type Database = {
           payer_country: string | null
           pricing_model: Database["public"]["Enums"]["pricing_model"]
           product_id: string
+          reassigned_from: string | null
           sacado_at: string | null
           sacado_por_admin_at: string | null
           session_duration_min: number
@@ -594,6 +608,7 @@ export type Database = {
           payer_country?: string | null
           pricing_model: Database["public"]["Enums"]["pricing_model"]
           product_id: string
+          reassigned_from?: string | null
           sacado_at?: string | null
           sacado_por_admin_at?: string | null
           session_duration_min: number
@@ -623,6 +638,7 @@ export type Database = {
           payer_country?: string | null
           pricing_model?: Database["public"]["Enums"]["pricing_model"]
           product_id?: string
+          reassigned_from?: string | null
           sacado_at?: string | null
           sacado_por_admin_at?: string | null
           session_duration_min?: number
@@ -4082,6 +4098,31 @@ export type Database = {
           status: string
         }[]
       }
+      academia_asignar_horario: {
+        Args: { p_academy: string; p_datos: Json }
+        Returns: Json
+      }
+      academia_asistencia: {
+        Args: { p_academy: string; p_alumno?: string }
+        Returns: {
+          ausencias: number
+          booking_id: string
+          booking_status: string
+          canceladas: number
+          completadas: number
+          currency: string
+          full_name: string
+          pendientes: number
+          primera: string
+          product_id: string
+          sesiones: number
+          student_id: string
+          title: string
+          total_amount: number
+          tutor_id: string
+          ultima: string
+        }[]
+      }
       academia_baja_alumno: {
         Args: { p_academy: string; p_member: string }
         Returns: undefined
@@ -4090,8 +4131,38 @@ export type Database = {
         Args: { p_academy: string; p_tutor: string }
         Returns: number
       }
+      academia_cancelar_reserva: {
+        Args: { p_academy: string; p_booking: string; p_motivo?: string }
+        Returns: Json
+      }
+      academia_conversaciones: {
+        Args: { p_academy: string }
+        Returns: {
+          blocked_at: string
+          created_at: string
+          group_product_id: string
+          group_title: string
+          id: string
+          kind: string
+          last_message_at: string
+          mensajes: number
+          student_id: string
+          student_name: string
+          tutor_id: string
+          tutor_name: string
+          ultimo_mensaje: string
+        }[]
+      }
+      academia_editar_asignacion: {
+        Args: { p_academy: string; p_booking: string; p_datos: Json }
+        Returns: Json
+      }
       academia_editar_tutor: {
         Args: { p_academy: string; p_datos: Json; p_tutor: string }
+        Returns: undefined
+      }
+      academia_estado_oferta: {
+        Args: { p_academy: string; p_estado: string; p_product: string }
         Returns: undefined
       }
       academia_ficha: {
@@ -4117,6 +4188,14 @@ export type Database = {
           website: string
         }[]
       }
+      academia_guardar_horario: {
+        Args: { p_academy: string; p_cambios: Json; p_tutor: string }
+        Returns: Json
+      }
+      academia_guardar_oferta: {
+        Args: { p_academy: string; p_datos: Json; p_product?: string }
+        Returns: string
+      }
       academia_horarios: {
         Args: { p_academy: string; p_tutor: string }
         Returns: Json
@@ -4134,13 +4213,34 @@ export type Database = {
         Args: { p_academy: string; p_email: string }
         Returns: string
       }
+      academia_mensajes: {
+        Args: { p_academy: string; p_conversation: string }
+        Returns: {
+          attachment_name: string
+          attachment_size: number
+          body: string
+          booking_id: string
+          created_at: string
+          del_tutor: boolean
+          id: string
+          proposal_id: string
+          sender_id: string
+          sender_name: string
+        }[]
+      }
+      academia_oferta: {
+        Args: { p_academy: string; p_product: string }
+        Returns: Json
+      }
       academia_ofertas: {
         Args: { p_academy: string }
         Returns: {
           assignment_mode: string
+          auto_accept_bookings: boolean
           created_at: string
           currency: string
           id: string
+          image_path: string
           package_num_sessions: number
           price_amount: number
           pricing_model: Database["public"]["Enums"]["pricing_model"]
@@ -4154,6 +4254,7 @@ export type Database = {
           visibility: string
         }[]
       }
+      academia_ordenes_de_pago: { Args: { p_academy: string }; Returns: Json }
       academia_peticiones: {
         Args: { p_academy: string }
         Returns: {
@@ -4161,6 +4262,7 @@ export type Database = {
           date: string
           decided_at: string
           decided_by: string
+          decision_reason: string
           end_time: string
           id: string
           reason: string
@@ -4179,6 +4281,24 @@ export type Database = {
         Returns: boolean
       }
       academia_puerta: { Args: { p_academy: string }; Returns: undefined }
+      academia_que_lee: { Args: { p_conversation: string }; Returns: string }
+      academia_reasignar_reserva: {
+        Args: { p_academy: string; p_booking: string; p_tutor_nuevo: string }
+        Returns: Json
+      }
+      academia_reserva_sesiones: {
+        Args: { p_academy: string; p_booking: string }
+        Returns: {
+          end_at: string
+          id: string
+          reagenda_id: string
+          reagenda_new_start_at: string
+          reagenda_proposed_by: string
+          session_ref: string
+          start_at: string
+          status: Database["public"]["Enums"]["session_status"]
+        }[]
+      }
       academia_reservas: {
         Args: { p_academy: string; p_filtros?: Json }
         Returns: {
@@ -4194,6 +4314,7 @@ export type Database = {
           product_id: string
           product_title: string
           proxima_sesion: string
+          reassigned_from: string
           status: Database["public"]["Enums"]["booking_status"]
           student_id: string
           student_name: string
@@ -4202,6 +4323,15 @@ export type Database = {
           tutor_name: string
           ultima_sesion: string
         }[]
+      }
+      academia_resolver_peticion: {
+        Args: {
+          p_academy: string
+          p_aceptar: boolean
+          p_motivo?: string
+          p_request: string
+        }
+        Returns: string
       }
       academia_resumen: { Args: { p_academy: string }; Returns: Json }
       academia_tutor: {
@@ -4243,6 +4373,10 @@ export type Database = {
       aceptar_invitacion_de_academia: {
         Args: Record<PropertyKey, never>
         Returns: number
+      }
+      aceptar_mi_invitacion_de_academia: {
+        Args: { p_member: string }
+        Returns: string
       }
       adjuntar_comprobante_payout: {
         Args: { p_nombre: string; p_path: string; p_payout_id: string }
@@ -4380,6 +4514,20 @@ export type Database = {
       aplicar_credito: {
         Args: { p_booking_id: string; p_credit_id: string }
         Returns: Json
+      }
+      asignacion_conflictos: {
+        Args: {
+          p_duracion?: number
+          p_excluir?: string[]
+          p_inicios: string[]
+          p_product: string
+          p_student: string
+          p_tutor: string
+        }
+        Returns: {
+          inicio: string
+          motivo: string
+        }[]
       }
       assign_tutor_tier: {
         Args: { p_tier_id: string; p_tutor_id: string }
@@ -4588,7 +4736,12 @@ export type Database = {
         Returns: string
       }
       create_booking_line: {
-        Args: { p_product_id: string; p_slots: string[]; p_student: string }
+        Args: {
+          p_asignada?: boolean
+          p_product_id: string
+          p_slots: string[]
+          p_student: string
+        }
         Returns: string
       }
       create_order: { Args: { p_lines: Json }; Returns: string }
@@ -4743,6 +4896,25 @@ export type Database = {
           rating: number
         }[]
       }
+      huecos_de_la_sesion: {
+        Args: { p_from?: string; p_session_id: string; p_to?: string }
+        Returns: {
+          slot_end: string
+          slot_start: string
+        }[]
+      }
+      huecos_del_tutor: {
+        Args: {
+          p_from?: string
+          p_product_id: string
+          p_to?: string
+          p_tutor: string
+        }
+        Returns: {
+          slot_end: string
+          slot_start: string
+        }[]
+      }
       inscritos_de_clase: {
         Args: { p_product: string }
         Returns: {
@@ -4805,6 +4977,33 @@ export type Database = {
       }
       mask_person_name: { Args: { p_name: string }; Returns: string }
       mi_academia: { Args: Record<PropertyKey, never>; Returns: string }
+      mi_academia_de_tutor: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          academy_id: string
+          academy_name: string
+          academy_slug: string
+          academy_status: Database["public"]["Enums"]["academy_status"]
+          approval_status: Database["public"]["Enums"]["tutor_approval_status"]
+          brand_color: string
+          dado_de_baja: boolean
+          logo_path: string
+        }[]
+      }
+      mis_invitaciones_academia: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          academy_id: string
+          academy_name: string
+          academy_slug: string
+          invitada_el: string
+          logo_path: string
+          member_id: string
+          motivo: string
+          puede_aceptar: boolean
+          rol: string
+        }[]
+      }
       my_account_deletion_state: {
         Args: Record<PropertyKey, never>
         Returns: Json
@@ -4833,6 +5032,7 @@ export type Database = {
           session_count: number
         }[]
       }
+      oferta_academia_imagen: { Args: { p_name: string }; Returns: boolean }
       open_conversation: { Args: { p_tutor_id: string }; Returns: string }
       order_lines_fingerprint: { Args: { p_lines: Json }; Returns: string }
       pair_booking_stats: {
@@ -4851,6 +5051,8 @@ export type Database = {
         Args: { p_student_id: string; p_tutor_id: string }
         Returns: boolean
       }
+      pais_de_cobro_de: { Args: { p_uid: string }; Returns: string }
+      pais_de_cobro_en_conflicto: { Args: { p_uid: string }; Returns: boolean }
       pais_de_cobro_por_zona: { Args: { p_timezone: string }; Returns: string }
       parte_del_tutor: {
         Args: { p_devuelto: number; p_gross: number; p_importe: number }
@@ -5151,6 +5353,10 @@ export type Database = {
       show_limit: { Args: Record<PropertyKey, never>; Returns: number }
       show_trgm: { Args: { "": string }; Returns: string[] }
       slugificar: { Args: { p: string }; Returns: string }
+      soy_tutor_de_academia: {
+        Args: Record<PropertyKey, never>
+        Returns: boolean
+      }
       student_learning_record: {
         Args: { p_from?: string; p_student_id?: string; p_to?: string }
         Returns: {
@@ -5229,6 +5435,15 @@ export type Database = {
       }
       texto_con_contacto: { Args: { p: string }; Returns: boolean }
       tutor_balance: { Args: { p_retention_days?: number }; Returns: Json }
+      tutor_pedir_dia_libre: {
+        Args: {
+          p_desde?: string
+          p_fecha: string
+          p_hasta?: string
+          p_motivo?: string
+        }
+        Returns: string
+      }
       tutor_response_time: { Args: { p_tutor_id: string }; Returns: number }
       tutor_students: {
         Args: { p_student_id?: string }

@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import Link from "next/link";
 import { EyeIcon, UsersIcon, VideoIcon } from "lucide-react";
 
@@ -33,6 +34,9 @@ import {
 } from "@/components/layout/panel-shell";
 import { TutorShell } from "@/components/layout/tutor-shell";
 import { Button } from "@/components/ui/button";
+import { InvitacionesAcademia } from "@/components/tutor/invitaciones-academia";
+import { miAcademiaDeTutor } from "@/lib/tutor/mi-academia";
+import { AvisoAcademia } from "./aviso-academia";
 
 export const metadata = { title: "Panel del tutor · Enséñame Ya" };
 
@@ -181,6 +185,7 @@ export default async function TutorHomePage() {
     tier,
     monedaDeCobro,
     { data: proximasGrupales },
+    academia,
   ] = await Promise.all([
     supabase
       .from("tutor_profiles")
@@ -286,7 +291,15 @@ export default async function TutorHomePage() {
       .gte("end_at", new Date().toISOString())
       .order("start_at")
       .limit(10),
+    // L3 · ¿da clases con una academia? (REQUERIMIENTOS §5). Memoizada: el
+    // layout de `/tutor` ya la pidió en esta petición para el menú. LANZA
+    // (regla 10): un fallo no es «eres independiente» —le enseñaría «Publicar
+    // una mentoría», ingresos y referidos—; lo recoge `error.tsx`.
+    miAcademiaDeTutor(),
   ]);
+  // L3 · el tutor de academia no publica mentorías, no cobra por su cuenta, no
+  // tiene nivel ni referidos (REQUERIMIENTOS §5): esto apaga esos bloques.
+  const deAcademia = Boolean(academia);
 
   const balance = balanceData as unknown as TutorBalance;
   /**
@@ -351,7 +364,7 @@ export default async function TutorHomePage() {
   const cuentaDeCobroLista =
     Boolean(profile?.payout_country) && Boolean(preferencia?.method);
 
-  const pasos = [
+  const pasosTodos = [
     {
       ok: Boolean(profile?.avatar_path),
       label: "Foto de perfil",
@@ -383,6 +396,15 @@ export default async function TutorHomePage() {
       accion: "Configurar en Mis pagos →",
     },
   ];
+  // L3 · RA-04 · al tutor de academia solo se le pide la identidad. Horario,
+  // mentoría y cuenta de cobro los pone la academia, y la foto es opcional
+  // (lo dice `VerificationForm` con `soloIdentidad`): no cuenta para «Te falta
+  // algo».
+  const pasos = deAcademia
+    ? pasosTodos
+        .filter((p) => p.href === "/tutor/verification")
+        .map((p) => ({ ...p, label: "Documento de identidad" }))
+    : pasosTodos;
   const listos = pasos.filter((p) => p.ok).length;
   const faltaAlgo = listos < pasos.length;
   const hayDinero =
@@ -396,8 +418,20 @@ export default async function TutorHomePage() {
       title={firstName ? `Hola, ${firstName}` : "Tu panel"}
       description={saludo(clasesHoy, porAtenderTotal)}
     >
-      {/* §1.2 · Un solo aviso de cuenta, y solo si hay algo que avisar. */}
-      {aviso ? (
+      {/* L3 · «Das clases con {Academia}» (REQUERIMIENTOS §5). */}
+      {academia ? <AvisoAcademia academia={academia} /> : null}
+
+      {/* L3 · invitaciones de academia para la cuenta que ya existía. Va en
+          su propio `Suspense`: hace su consulta al renderizarse, y así no
+          retiene el resto del panel. No pinta nada si no hay ninguna. */}
+      <Suspense fallback={null}>
+        <InvitacionesAcademia />
+      </Suspense>
+
+      {/* §1.2 · Un solo aviso de cuenta, y solo si hay algo que avisar.
+          L3 · al dado de baja de una academia no: su suspensión ya la cuenta
+          el aviso de la academia, y «actualiza tus documentos» no la arregla. */}
+      {aviso && !academia?.dado_de_baja ? (
         <PanelCard
           className={cn(
             "flex flex-wrap items-center justify-between gap-3",
@@ -411,7 +445,12 @@ export default async function TutorHomePage() {
                 : `Tu perfil está ${aviso.label.toLowerCase()}`}
             </p>
             <p className="mt-0.5 text-[12.5px] text-[#6b6b6b]">
-              {approvalStatus === "pending" ? (
+              {approvalStatus === "pending" && deAcademia ? (
+                <>
+                  Podrás dar clases en cuanto verifiquemos tu documento de
+                  identidad. Si aún no lo subiste, hazlo aquí abajo.
+                </>
+              ) : approvalStatus === "pending" ? (
                 <>
                   Publicar mentorías se habilita cuando se apruebe tu perfil.
                   Mientras tanto puedes dejar todo listo aquí abajo.
@@ -656,7 +695,7 @@ export default async function TutorHomePage() {
                     reservas. Publicar solo se ofrece si no hay ninguna activa;
                     si ya las hay, lo que suele faltar es horario. */}
                 <div className="mt-3 flex flex-wrap gap-3">
-                  {(activosCount ?? 0) === 0 ? (
+                  {(activosCount ?? 0) === 0 && !deAcademia ? (
                     <Button asChild className="h-9">
                       <Link href="/tutor/products/new">Publicar una mentoría</Link>
                     </Button>
@@ -800,13 +839,16 @@ export default async function TutorHomePage() {
               —`/referidos` pinta todas las visibles— así que el tutor invita
               alumnos y tutores desde el mismo sitio. Y ya no puede renderizar
               `null`: la pantalla existe siempre. */}
-          <ReferralCard />
+          {deAcademia ? null : <ReferralCard />}
         </div>
 
         <div className="flex flex-col gap-5 lg:order-1 lg:sticky lg:top-24">
           {/* «Tus ingresos» — la tarjeta con más peso de la pantalla (borde
               1.5 px negro): es el recordatorio de por qué el tutor está aquí.
               El detalle vive en /tutor/payouts; aquí solo el titular. */}
+          {/* L3 · al tutor de academia le cobra la academia: sin «Tus ingresos»
+              ni nivel (REQUERIMIENTOS §5). Su subnivel del menú también sale. */}
+          {deAcademia ? null : (
           <PanelCard
             id="tus-ingresos"
             className="scroll-mt-24 border-[1.5px] border-[#19191f]"
@@ -916,6 +958,7 @@ export default async function TutorHomePage() {
               Ver el detalle de mis pagos →
             </Link>
           </PanelCard>
+          )}
 
           {/* SUP-01 · soporte. Es la misma tarjeta que ve el alumno: un solo
               componente, un solo buzón. Aquí baja del sitio que ocupaba bajo

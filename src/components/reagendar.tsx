@@ -31,7 +31,6 @@ const DIAS = 60;
  */
 export function Reagendar({
   sessionId,
-  productId,
   soy,
   puedeProponer,
   pendiente,
@@ -40,7 +39,6 @@ export function Reagendar({
   cancelarHref,
 }: {
   sessionId: string;
-  productId: string;
   soy: Papel;
   /** Sesión agendada, reserva viva y más de 24 h por delante. */
   puedeProponer: boolean;
@@ -78,8 +76,13 @@ export function Reagendar({
   async function abrir() {
     setBusy(true);
     const hasta = new Date(Date.now() + DIAS * 86_400_000).toISOString().slice(0, 10);
-    const { data, error } = await createClient().rpc("get_available_slots", {
-      p_product_id: productId,
+    // L3 · por SESIÓN y no por producto (`20261209180000`): en una reserva
+    // reasignada (RA-15) la agenda que vale es la del tutor NUEVO
+    // (`bookings.tutor_id`), y `get_available_slots(producto)` ofrecía la del
+    // original, que `proponer_reagenda` luego rechazaba. Misma forma de fila
+    // (`slot_start`, `slot_end`); en «Sin tutor» vuelve vacía.
+    const { data, error } = await createClient().rpc("huecos_de_la_sesion", {
+      p_session_id: sessionId,
       p_to: hasta,
     });
     setBusy(false);

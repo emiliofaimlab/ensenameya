@@ -430,6 +430,7 @@ export function VerificationForm({
   perfil,
   mentoria,
   saveRef,
+  soloIdentidad = false,
 }: {
   userId: string;
   docsByType: Record<string, DocState>;
@@ -468,7 +469,20 @@ export function VerificationForm({
    * archivos elegidos, que hasta guardarlos viven solo en memoria).
    */
   saveRef?: RefObject<VerificationSave | null>;
+  /**
+   * L3 · RA-04 · tutor de academia: el expediente es SOLO el documento de
+   * identidad. Sin portafolio (su envío deja de exigir el enlace), sin
+   * mentoría (las crea la academia) y el selector solo ofrece `id_document`.
+   * El perfil público se sigue pudiendo editar, pero no cuenta ni bloquea.
+   * En la BD no hay nada que cambiar: `submit_documents_for_review` no exige
+   * ningún tipo y `review_tutor` solo mira la identidad (20261209180100 §1).
+   */
+  soloIdentidad?: boolean;
 }) {
+  // L3 · RA-04 · los tipos que se piden: todos, o solo la identidad.
+  const kycDocs = soloIdentidad
+    ? KYC_DOCS.filter((d) => d.type === "id_document")
+    : KYC_DOCS;
   const router = useRouter();
   const [staged, setStaged] = useState<Record<string, File>>({});
   const [busy, setBusy] = useState<null | "draft" | "review">(null);
@@ -502,7 +516,7 @@ export function VerificationForm({
    * `identity_verification_status` daría "sin enviar" a un tutor con los seis
    * documentos guardados como borrador.
    */
-  const docStatuses = KYC_DOCS.map(
+  const docStatuses = kycDocs.map(
     (d) => staged[d.type] ? "staged" : docsByType[d.type]?.status,
   );
   const docsListos = docStatuses.filter(Boolean).length;
@@ -522,11 +536,11 @@ export function VerificationForm({
   })();
 
   /** Tipos que aún no están en el expediente → los que ofrece el selector. */
-  const disponibles = KYC_DOCS.filter(
+  const disponibles = kycDocs.filter(
     (d) => !staged[d.type] && !docsByType[d.type],
   );
   /** Y los que sí: es lo único que se pinta como lista (28-ago). */
-  const enExpediente = KYC_DOCS.filter(
+  const enExpediente = kycDocs.filter(
     (d) => staged[d.type] || docsByType[d.type],
   );
   const faltanRequeridos = KYC_REQUERIDOS.filter(
@@ -544,7 +558,7 @@ export function VerificationForm({
    * hablar del pasado. Y sin nota del admin se dice el rechazo a secas —
    * inventarle un motivo sería peor que no darlo.
    */
-  const motivoRechazo = KYC_DOCS.filter(
+  const motivoRechazo = kycDocs.filter(
     (d) => !staged[d.type] && docsByType[d.type]?.status === "rejected",
   )
     .map((d) => {
@@ -580,7 +594,10 @@ export function VerificationForm({
     ? { label: "Creada", tone: "green", hecho: true }
     : { label: "Falta", tone: "neutral", hecho: false };
 
-  const pasos = [perfilState, docsState, redesState, mentoriaState];
+  // L3 · RA-04 · al tutor de academia solo le cuenta la identidad.
+  const pasos = soloIdentidad
+    ? [docsState]
+    : [perfilState, docsState, redesState, mentoriaState];
   const completos = pasos.filter((p) => p.hecho).length;
 
   /**
@@ -599,6 +616,7 @@ export function VerificationForm({
    */
   const [abiertos, setAbiertos] = useState<Set<number>>(() => {
     if (inWizard) return new Set();
+    if (soloIdentidad) return new Set(docsState.hecho ? [] : [2]);
     const primero = pasos.findIndex((p) => !p.hecho);
     return new Set([primero === -1 ? 2 : primero + 1]);
   });
@@ -648,7 +666,7 @@ export function VerificationForm({
     if (!cleaned) return false;
     // El primer enlace es obligatorio para ENVIAR a revisión; el borrador puede
     // quedarse a medias (el módulo se completa poco a poco, R24-15).
-    if (!draft && cleaned.length === 0) {
+    if (!draft && cleaned.length === 0 && !soloIdentidad) {
       toast.error("Agrega al menos un enlace a tu portafolio.");
       return false;
     }
@@ -850,7 +868,11 @@ export function VerificationForm({
               Tu expediente de tutor
             </PanelCardTitle>
             <p className="mt-1 text-[12.5px] text-[#6b6b6b]">
-              {inWizard
+              {soloIdentidad
+                ? completos === pasos.length
+                  ? "Ya tenemos tu documento de identidad: es lo único que te pedimos."
+                  : "Solo te pedimos tu documento de identidad: tu academia se encarga del resto. Tu perfil público es opcional."
+                : inWizard
                 ? completos === pasos.length
                   ? "Está todo. Lo enviamos a revisión al presionar «Finalizar»."
                   : "Repasa lo que falta y complétalo aquí mismo. Lo que dejes se guarda al presionar «Finalizar»; nada llega a revisión hasta entonces."
@@ -902,7 +924,7 @@ export function VerificationForm({
           )}
           {/* Opcionales para AVANZAR, no para APROBAR: la diferencia se dice, no
               se deduce. Es lo único que queda del bloqueo que había antes. */}
-          {!hasAvatar || !hasBio ? (
+          {(!hasAvatar || !hasBio) && !soloIdentidad ? (
             <p className="mt-3 text-[12.5px] text-[#9a6b00]">
               Puedes seguir sin ellas, pero no aprobamos un perfil sin foto ni
               biografía: los alumnos eligen tutor por la ficha.
@@ -915,7 +937,7 @@ export function VerificationForm({
         <ChecklistStep
           n={2}
           icon={FileTextIcon}
-          title="Documentos de identidad y formación"
+          title={soloIdentidad ? "Documento de identidad" : "Documentos de identidad y formación"}
           summary={
             <>
               {docsListos === 0
@@ -1007,7 +1029,7 @@ export function VerificationForm({
           </div>
           {disponibles.length === 0 ? (
             <p className="mt-2 text-xs text-[#6b6b6b]">
-              Ya agregaste los {KYC_DOCS.length} tipos de documento que
+              Ya agregaste los {kycDocs.length} tipos de documento que
               aceptamos. Puedes reemplazar cualquiera desde la lista.
             </p>
           ) : null}
@@ -1046,6 +1068,10 @@ export function VerificationForm({
           )}
         </ChecklistStep>
 
+        {/* L3 · RA-04 · al tutor de academia no se le pide portafolio ni
+            mentoría: las ofertas las crea su academia. */}
+        {soloIdentidad ? null : (
+        <>
         {/* Paso 3 · R29-02 — portafolio y redes en UN módulo (190:98). Antes esto
             era un enlace suelto aquí y dos campos más en el paso 3 del asistente.
             ⚠️ El apartado se llama «Portafolio» desde el 28-ago (petición del
@@ -1185,6 +1211,8 @@ export function VerificationForm({
             </Button>
           )}
         </ChecklistStep>
+        </>
+        )}
         </div>
       </section>
 

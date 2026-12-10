@@ -150,6 +150,19 @@ const TEXT: Record<string, string> = {
   academy_profile_approved: "Aprobamos los cambios del perfil de tu academia",
   academy_profile_rejected: "No pudimos aprobar los cambios del perfil de tu academia",
   academy_tutor_left: "Un tutor salió y hay reservas «Sin tutor»",
+  // L2 · NTF-45/46/47. El nombre del tutor o de la academia, y el papel en la
+  // reasignación, los pone `textoAcademia`; esto es el respaldo sin payload.
+  academy_day_off_requested: "Un tutor de tu academia pidió un día libre",
+  academy_day_off_accepted: "Tu academia aceptó tu día libre",
+  academy_day_off_rejected: "Tu academia no aceptó tu día libre",
+  booking_reassigned: "Tu mentoría tiene un tutor nuevo",
+  // L3 · NTF-49/50 · agenda asignada (RA-24/25). Van al ALUMNO y, sin ruta
+  // propia, `rutaFor` los lleva a `/reservas/<booking_id>` por la rama de
+  // siempre. ⚠️ El pago NO se enlaza desde la campana: `/reservas/<id>/pagar`
+  // es del grupo `(checkout)` y la campana navega en cliente desde `(app)`
+  // (regla de oro 13); el botón de pagar está en el detalle de la reserva.
+  academy_schedule_assigned: "Tu academia te asignó un horario de clases",
+  academy_schedule_changed: "Tu academia cambió tu horario de clases",
 };
 
 /**
@@ -180,9 +193,13 @@ const DESTINO: Record<string, string> = {
   // NTF-44 · a la pantalla donde se ve «En revisión» o el motivo (L1).
   academy_profile_approved: "/academia/perfil",
   academy_profile_rejected: "/academia/perfil",
-  // NTF-48 · ⚠️ a `/academia/reservas` cuando el L2 la construya; hasta
-  // entonces al Resumen, que enseña «Sin tutor» entre los pendientes.
-  academy_tutor_left: "/academia",
+  // NTF-48 · a Reservas (L2), donde están las «Sin tutor» y se reasignan.
+  academy_tutor_left: "/academia/reservas",
+  // L2 · NTF-45 a la bandeja de peticiones de Horarios; NTF-46 a la agenda
+  // del tutor, que es donde se ve el bloqueo nuevo (o que no lo hay).
+  academy_day_off_requested: "/academia/horarios",
+  academy_day_off_accepted: "/tutor/availability",
+  academy_day_off_rejected: "/tutor/availability",
   // EY-230 · a «Mis reseñas», dentro del panel. Ni `/tutor` (no enseña
   // ninguna) ni la ficha pública: está en `(public)` y la guarda de `(app)` no
   // se cruza con un enlace a mano (regla de oro 13).
@@ -293,6 +310,18 @@ export function rutaFor(
       (alTutor && template === "group_cancelled"))
   ) {
     return `/tutor/clases-grupales/${productId}`;
+  }
+
+  // L2 · NTF-47 · la reasignación se encola a TRES (`para` = alumno |
+  // tutor_anterior | tutor_nuevo). El anterior ya no es parte de la reserva:
+  // a su lista, no a un detalle que ya no le toca.
+  if (template === "booking_reassigned") {
+    const para = payload?.para;
+    if (para === "tutor_anterior") return "/tutor/reservas";
+    if (para === "tutor_nuevo") {
+      return typeof bookingId === "string" ? `/tutor/reservas/${bookingId}` : "/tutor/reservas";
+    }
+    return typeof bookingId === "string" ? `/reservas/${bookingId}` : "/reservas";
   }
 
   // §14 · reagendar le habla a cualquiera de los dos.
@@ -421,6 +450,8 @@ const DEL_TUTOR = new Set([
   "identity_in_review",
   "request_new_tutor",
   "request_closed_tutor",
+  "academy_day_off_accepted",
+  "academy_day_off_rejected",
 ]);
 
 /** Plantillas que solo se le mandan a alguien EN SU PAPEL DE ALUMNO. */
@@ -446,6 +477,8 @@ const DEL_ALUMNO = new Set([
   "gift_converted",
   "request_application_student",
   "request_expired_student",
+  "academy_schedule_assigned",
+  "academy_schedule_changed",
 ]);
 
 /**
@@ -465,6 +498,8 @@ export function papelDelAviso(
 ): Papel | null {
   const para = payload?.para;
   if (para === "tutor" || para === "alumno") return para;
+  // NTF-47 · los dos tutores de la reasignación.
+  if (para === "tutor_anterior" || para === "tutor_nuevo") return "tutor";
   if (DEL_TUTOR.has(template)) return "tutor";
   if (DEL_ALUMNO.has(template)) return "alumno";
   return null;
@@ -576,6 +611,45 @@ function textoAcademia(
         ? "Un tutor salió y 1 reserva quedó «Sin tutor»"
         : `Un tutor salió y ${n} reservas quedaron «Sin tutor»`;
     }
+    case "academy_day_off_requested": {
+      const t = payload?.tutor;
+      return typeof t === "string" && t.trim() ? `${t.trim()} pidió un día libre` : null;
+    }
+    case "academy_day_off_accepted":
+      return academia ? `${academia} aceptó tu día libre` : null;
+    case "academy_day_off_rejected":
+      return academia ? `${academia} no aceptó tu día libre` : null;
+    // L3 · NTF-25 del tutor que nace de una academia: no le faltan «dos
+    // pasos», solo la identidad (RA-04). `academia` aquí es un BOOLEANO y el
+    // nombre viaja en `academy_name` (20261209180100).
+    case "welcome_tutor": {
+      if (payload?.academia !== true) return null;
+      const n = payload?.academy_name;
+      return typeof n === "string" && n.trim()
+        ? `Ya eres tutor de ${n.trim()}: solo falta verificar tu identidad`
+        : "Ya eres tutor de tu academia: solo falta verificar tu identidad";
+    }
+    // L3 · NTF-49/50. El nombre de la academia viaja en `academia` desde
+    // 20261209180200; las filas de antes caen a «Tu academia».
+    case "academy_schedule_assigned":
+      return payload?.de_pago === true
+        ? `${academia || "Tu academia"} te asignó un horario: falta el pago`
+        : null;
+    case "academy_schedule_changed":
+      if (payload?.cambio === "cancelada") {
+        return payload?.todas === true
+          ? `${academia || "Tu academia"} canceló tu horario de clases`
+          : `${academia || "Tu academia"} canceló clases de tu horario`;
+      }
+      return payload?.cambio === "movida"
+        ? `${academia || "Tu academia"} cambió la hora de tus clases`
+        : null;
+    case "booking_reassigned":
+      if (payload?.para === "tutor_anterior") return "Una de tus reservas pasó a otro tutor";
+      if (payload?.para === "tutor_nuevo") return "Tu academia te asignó una reserva";
+      return payload?.de_pago === true
+        ? "Tu mentoría tiene un tutor nuevo: puedes cancelar con reembolso del 100 %"
+        : null;
     default:
       return null;
   }

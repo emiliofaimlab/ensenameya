@@ -418,6 +418,18 @@ type Cobro = {
    */
   regaloId: string | null;
   /**
+   * L3 · RA-25: una reserva que ASIGNÓ la academia (`bookings.mandatory`). No
+   * retiene un horario de siete minutos: sus sesiones ya están puestas y
+   * `expire_stale_bookings` no la vence nunca. Así que NO hay contador que
+   * prometer (`retencionHasta` en `null`) y la caducidad del cobro NO puede
+   * salir de `created_at + 40 min`, que días después de asignada siempre es
+   * pasado y haría actuar al suelo móvil de `caducidadSesion` en CADA petición
+   * (clave de idempotencia distinta → un cobro nuevo por recarga; en dLocal,
+   * un cargo vivo de más). Se usa el reloj del regalo, que existe justo para
+   * un sujeto de larga vida: ver `caducidadRegalo`. El importe NO cambia.
+   */
+  obligatoria: boolean;
+  /**
    * 💳 CUÁNTO DE ESTE COBRO LO PONE UN CRÉDITO — la suma de
    * `payments.credit_amount` de las líneas.
    *
@@ -511,7 +523,7 @@ export async function POST(req: Request) {
     // (X-02). Es la marca de cuándo empezó a correr la ventana del hold.
     const { data: booking } = await supabase
       .from("bookings")
-      .select("id, status, product_id, created_at, products(title)")
+      .select("id, status, product_id, created_at, mandatory, products(title)")
       .eq("id", id)
       .maybeSingle();
 
@@ -558,6 +570,7 @@ export async function POST(req: Request) {
       payerCountry: payment.payer_country,
       reservas: [id],
       regaloId: null,
+      obligatoria: booking.mandatory,
       metadata,
       creadoEn: booking.created_at,
       returnPath: `/reservas/${id}/confirmacion`,
@@ -662,6 +675,8 @@ export async function POST(req: Request) {
        */
       reservas: filas.map((b) => b.id),
       regaloId: null,
+      // Una asignada nace sola (`academia_asignar_horario`), nunca en un pedido.
+      obligatoria: false,
       metadata: objeto(porReserva.get(filas[0]!.id)?.provider_metadata),
       creadoEn: order.created_at,
       returnPath: `/pedidos/${id}/confirmacion`,
@@ -798,6 +813,7 @@ export async function POST(req: Request) {
       // Sin reservas, literalmente: un regalo no crea ninguna. Ver el campo.
       reservas: [],
       regaloId: id,
+      obligatoria: false,
       metadata: objeto(fila.provider_metadata),
       creadoEn: regalo.created_at,
       returnPath: `/regalar/${id}/confirmacion`,
@@ -832,7 +848,10 @@ export async function POST(req: Request) {
   // al comprador que le guardamos un hueco que nadie le está guardando; el hueco
   // lo elige el destinatario cuando agende, y para eso tiene los 90 días de
   // `gift_expiry_days()`.
-  const retencion = cobrar.regaloId ? null : retencionHasta(cobrar.creadoEn);
+  // L3 · ni el regalo ni la asignada retienen un horario de siete minutos: sin
+  // contador (ver `Cobro.obligatoria`).
+  const retencion =
+    cobrar.regaloId || cobrar.obligatoria ? null : retencionHasta(cobrar.creadoEn);
 
   // Cómo se nombra este cobro en los registros. Con un regalo `reservas` está
   // vacía a propósito, y un log que dijera `sujeto: []` no serviría para
@@ -1211,9 +1230,13 @@ export async function POST(req: Request) {
   // El porqué entero está en `caducidadRegalo`; lo que hay que saber aquí es que
   // los dos son DETERMINISTAS por sujeto, que es lo que sostiene que recargar la
   // pantalla reencuentre el cobro abierto en vez de abrir otro.
-  const caduca = cobrar.regaloId
-    ? caducidadRegalo(cobrar.creadoEn)
-    : caducidadSesion(cobrar.creadoEn);
+  // L3 · la asignada de la academia (RA-25) va con el reloj del regalo por la
+  // misma razón: vive días en `pending_payment` sin caducar. Ver
+  // `Cobro.obligatoria`.
+  const caduca =
+    cobrar.regaloId || cobrar.obligatoria
+      ? caducidadRegalo(cobrar.creadoEn)
+      : caducidadSesion(cobrar.creadoEn);
   const crearSesion = (psp: PspProvider, cliente: string, claveIdem: string) =>
     psp.charge({
       ref: cobrar.ref,
