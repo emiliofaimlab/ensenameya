@@ -36,6 +36,35 @@ export type OfertaAsignable = {
   sessionDurationMin: number;
 };
 
+/** RA-24 · de `academia_ofertas`, solo las «La asigna la academia», activas y 1:1. */
+export function ofertasAsignables(
+  rows: {
+    id: string;
+    title: string;
+    tutor_name: string | null;
+    assignment_mode: string | null;
+    status: string;
+    pricing_model: string;
+    price_amount: number | null;
+    currency: string;
+    package_num_sessions: number | null;
+    session_duration_min: number;
+  }[],
+): OfertaAsignable[] {
+  return rows
+    .filter((o) => o.assignment_mode === "assigned" && o.status === "active" && o.pricing_model !== "group")
+    .map((o) => ({
+      id: o.id,
+      title: o.title,
+      tutorName: o.tutor_name,
+      pricingModel: o.pricing_model,
+      priceAmount: Number(o.price_amount ?? 0),
+      currency: o.currency,
+      packageNumSessions: o.package_num_sessions,
+      sessionDurationMin: o.session_duration_min,
+    }));
+}
+
 /** Una asignación del alumno: `academia_asistencia` + sus sesiones futuras. */
 export type Asignacion = {
   bookingId: string;

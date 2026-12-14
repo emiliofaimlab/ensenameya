@@ -9,6 +9,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { SearchableSelect, type SearchableOption } from "@/components/form/searchable-select";
+import { ImagenAcademia } from "@/app/(app)/academia/perfil/imagen-academia";
 
 /** Lo que edita el formulario, en texto: vacío = NULL en la RPC. */
 export type DatosAcademia = {
@@ -43,13 +45,31 @@ const slugDe = (s: string) =>
     .replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60);
 
 /** A2 · crear / editar: perfil, país de cobro y el bloque «Acuerdo» (RA-21). */
-export function FormularioAcademia({ id, inicial }: { id: string | null; inicial: DatosAcademia }) {
+export function FormularioAcademia({
+  id,
+  inicial,
+  paises,
+  imagenes,
+}: {
+  id: string | null;
+  inicial: DatosAcademia;
+  /** `paisesDeCobro()`: los que la app ya sabe pagar. */
+  paises: SearchableOption[];
+  /**
+   * Reunión 11-dic · logo y portada, solo al EDITAR: la carpeta del bucket es
+   * `academies/<id>/` y al crear aún no hay id. Se publican al guardar, sin
+   * pasar por «cambios por aprobar» (quien aprueba es EY).
+   */
+  imagenes?: { logoPath: string; coverPath: string; logoUrl: string | null; coverUrl: string | null };
+}) {
   const router = useRouter();
   const [d, setD] = useState(inicial);
   const [busy, setBusy] = useState(false);
   // L1 · A2 · el administrador se nombra EN EL MISMO alta (solo al crear: en la
   // ficha lo cambia «Permisos»). Opcional: sin él la academia nace en borrador.
   const [adminEmail, setAdminEmail] = useState("");
+  const [logoPath, setLogoPath] = useState(imagenes?.logoPath ?? "");
+  const [coverPath, setCoverPath] = useState(imagenes?.coverPath ?? "");
   const set = (k: keyof DatosAcademia) => (e: { target: { value: string } }) =>
     setD((x) => ({ ...x, [k]: e.target.value }));
 
@@ -65,7 +85,14 @@ export function FormularioAcademia({ id, inicial }: { id: string | null; inicial
     const { data, error } = await createClient().rpc("admin_guardar_academia", {
       // El tipo generado no admite null en `p_id`, pero la RPC lo espera para crear.
       p_id: id as string,
-      p_datos: { ...resto, slug: resto.slug || slugDe(resto.name), fixed_fee_amount: cuota },
+      p_datos: {
+        ...resto,
+        slug: resto.slug || slugDe(resto.name),
+        fixed_fee_amount: cuota,
+        // Clave ausente = la RPC no toca la imagen.
+        ...(imagenes && logoPath !== imagenes.logoPath ? { logo_path: logoPath } : {}),
+        ...(imagenes && coverPath !== imagenes.coverPath ? { cover_path: coverPath } : {}),
+      },
     });
     setBusy(false);
     if (error) {
@@ -136,8 +163,48 @@ export function FormularioAcademia({ id, inicial }: { id: string | null; inicial
         {campo("slug", "Slug (URL /academias/…)", { placeholder: slugDe(d.name) || "mi-academia", maxLength: 60 })}
         {campo("tagline", "Lema", { maxLength: 160 })}
         {campo("website", "Web", { type: "url" })}
-        {campo("brand_color", "Color de marca", { placeholder: "#0080ff" })}
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="brand_color">Color de marca</Label>
+          <div className="flex gap-2">
+            <input
+              type="color"
+              aria-label="Elegir color de marca"
+              value={/^#[0-9a-f]{6}$/i.test(d.brand_color) ? d.brand_color : "#0080ff"}
+              onChange={set("brand_color")}
+              className="h-9 w-12 shrink-0 cursor-pointer rounded-md border bg-transparent p-0.5"
+            />
+            <Input id="brand_color" value={d.brand_color} onChange={set("brand_color")} maxLength={7} placeholder="#0080ff" />
+          </div>
+        </div>
         {campo("policies_url", "Enlace a sus políticas", { type: "url" })}
+        {id && imagenes ? (
+          <>
+            <div className="flex flex-col gap-1.5">
+              <Label>Logo</Label>
+              <ImagenAcademia
+                academyId={id}
+                tipo="logo"
+                initialUrl={imagenes.logoUrl}
+                initialPath={imagenes.logoPath}
+                nombre={d.name}
+                onUploaded={setLogoPath}
+              />
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <Label>Portada</Label>
+              <ImagenAcademia
+                academyId={id}
+                tipo="portada"
+                initialUrl={imagenes.coverUrl}
+                initialPath={imagenes.coverPath}
+                nombre={d.name}
+                onUploaded={setCoverPath}
+              />
+            </div>
+          </>
+        ) : (
+          <p className="text-[#6b6b6b] sm:col-span-2">El logo y la portada se suben al guardar la academia, desde su ficha.</p>
+        )}
         <div className="flex flex-col gap-1.5 sm:col-span-2">
           <Label htmlFor="description">Descripción</Label>
           <Textarea id="description" rows={4} value={d.description} onChange={set("description")} />
@@ -146,7 +213,25 @@ export function FormularioAcademia({ id, inicial }: { id: string | null; inicial
 
       <fieldset className="grid gap-4 sm:grid-cols-2">
         <legend className="mb-2 text-[15px] font-semibold">Cobro y permisos</legend>
-        {campo("payout_country", "País de cobro (ISO, 2 letras)", { maxLength: 2, placeholder: "MX" })}
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="payout_country">País de cobro</Label>
+          <SearchableSelect
+            id="payout_country"
+            value={d.payout_country}
+            options={[
+              { value: "", label: "Sin país" },
+              ...paises,
+              // Un código guardado que ya no está en la lista se sigue viendo.
+              ...(d.payout_country && !paises.some((p) => p.value === d.payout_country)
+                ? [{ value: d.payout_country, label: d.payout_country }]
+                : []),
+            ]}
+            onChange={(v) => setD((x) => ({ ...x, payout_country: v }))}
+            placeholder="Elegir país…"
+            searchPlaceholder="Buscar país…"
+            triggerClassName="h-8 rounded-lg border border-input bg-transparent px-2.5 text-sm"
+          />
+        </div>
         <label className="flex items-center gap-2 self-end pb-2">
           <input
             type="checkbox"

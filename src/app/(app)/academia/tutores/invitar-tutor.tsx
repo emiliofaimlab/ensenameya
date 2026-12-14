@@ -9,7 +9,11 @@ import { PanelCard } from "@/components/layout/panel-shell";
 import { PanelIconButton } from "@/components/layout/panel-controls";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { FIELD_CLASS } from "@/components/onboarding/wizard";
+import { Textarea } from "@/components/ui/textarea";
+import { AvatarUpload } from "@/components/onboarding/avatar-upload";
+import { ChipGroup, Field, FIELD_CLASS } from "@/components/onboarding/wizard";
+import { createClient } from "@/lib/supabase/client";
+import type { Json } from "@/lib/database.types";
 
 type Respuesta = {
   error?: string;
@@ -49,11 +53,37 @@ function avisoDeExito(r: Respuesta, email: string) {
  * independiente o de otra academia) viene de la RPC y se pinta TAL CUAL debajo
  * del campo: es largo y explica qué hacer, así que no cabe en un toast que se va.
  */
-export function InvitarTutor({ academyId }: { academyId: string }) {
+export function InvitarTutor({
+  academyId,
+  categorias,
+}: {
+  academyId: string;
+  /** Reunión 11-dic · materias para el paquete inicial. */
+  categorias: { id: string; label: string }[];
+}) {
   const router = useRouter();
   const [email, setEmail] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Reunión 11-dic · paquete inicial: la ficha se rellena AL INVITAR y se
+  // aplica sola cuando el tutor acepta (`academy_members.paquete`, trigger de
+  // `20261214130000`). Todo opcional.
+  const [nombre, setNombre] = useState("");
+  const [headline, setHeadline] = useState("");
+  const [bio, setBio] = useState("");
+  const [avatar, setAvatar] = useState<string | null>(null);
+  const [cats, setCats] = useState<Set<string>>(new Set());
+  const [fotoKey, setFotoKey] = useState(() => Date.now());
+
+  function paquete(): Record<string, Json> | null {
+    const d: Record<string, Json> = {};
+    if (nombre.trim()) d.display_name = nombre.trim();
+    if (headline.trim()) d.headline = headline.trim();
+    if (bio.trim()) d.bio = bio.trim();
+    if (avatar) d.avatar_path = avatar;
+    if (cats.size > 0) d.categorias = [...cats];
+    return Object.keys(d).length > 0 ? d : null;
+  }
 
   async function enviar(e: React.FormEvent) {
     e.preventDefault();
@@ -68,7 +98,25 @@ export function InvitarTutor({ academyId }: { academyId: string }) {
       return;
     }
     avisoDeExito(r, correo);
+    const datos = r.resultado === "ya_activo" ? null : paquete();
+    if (datos) {
+      // La invitación ya existe: si esto falla no se deshace; la ficha se
+      // puede completar después desde la del tutor.
+      const { error: errPaquete } = await createClient().rpc("academia_guardar_paquete_tutor", {
+        p_academy: academyId,
+        p_email: correo,
+        p_datos: datos as Json,
+      });
+      if (errPaquete) toast.error(`La invitación salió, pero no se guardó su ficha: ${errPaquete.message}`);
+      else toast.success("Su ficha queda lista: se aplica cuando acepte.");
+    }
     setEmail("");
+    setNombre("");
+    setHeadline("");
+    setBio("");
+    setAvatar(null);
+    setCats(new Set());
+    setFotoKey(Date.now());
     router.refresh();
   }
 
@@ -79,7 +127,8 @@ export function InvitarTutor({ academyId }: { academyId: string }) {
         Le llega un correo para crear su cuenta. Solo tendrá que verificar su
         identidad; el resto de su ficha lo editas tú.
       </p>
-      <form onSubmit={enviar} className="mt-3.5 flex flex-wrap gap-2">
+      <form onSubmit={enviar} className="mt-3.5">
+      <div className="flex flex-wrap gap-2">
         <label htmlFor="invitar-tutor" className="sr-only">
           Correo del tutor
         </label>
@@ -106,6 +155,71 @@ export function InvitarTutor({ academyId }: { academyId: string }) {
         >
           {busy ? "Invitando…" : "Invitar"}
         </Button>
+      </div>
+      <details className="mt-3 rounded-[8px] border border-[#e0e0e0] px-3.5 py-2.5">
+        <summary className="cursor-pointer text-[13px] font-semibold text-[#404040]">
+          Completar su ficha ahora (opcional)
+        </summary>
+        <p className="mt-1 text-[12.5px] text-[#6b6b6b]">
+          Se aplica sola cuando acepte la invitación. Lo que dejes vacío lo puedes completar después.
+        </p>
+        <div className="mt-3 flex flex-col gap-4">
+          <Field label="Nombre visible" htmlFor="paquete-nombre" hint="Es el nombre con el que lo verán los alumnos.">
+            <Input
+              id="paquete-nombre"
+              value={nombre}
+              onChange={(e) => setNombre(e.target.value)}
+              disabled={busy}
+              className={FIELD_CLASS}
+            />
+          </Field>
+          <Field label="Foto">
+            <AvatarUpload
+              key={fotoKey}
+              userId={`academies/${academyId}`}
+              initialUrl={null}
+              onUploaded={setAvatar}
+              name={nombre || email}
+              fileBase={`paquete-${fotoKey}`}
+            />
+          </Field>
+          <Field label="Titular" htmlFor="paquete-headline">
+            <Input
+              id="paquete-headline"
+              value={headline}
+              onChange={(e) => setHeadline(e.target.value)}
+              placeholder="Ej.: Profesora de Matemáticas · 5.º y 6.º grado"
+              disabled={busy}
+              className={FIELD_CLASS}
+            />
+          </Field>
+          <Field label="Presentación" htmlFor="paquete-bio">
+            <Textarea
+              id="paquete-bio"
+              rows={3}
+              value={bio}
+              onChange={(e) => setBio(e.target.value)}
+              disabled={busy}
+              className="rounded-[8px] px-3.5 placeholder:text-[#8c8c8c]"
+            />
+          </Field>
+          <Field label="Materias">
+            <ChipGroup
+              ariaLabel="Materias"
+              options={categorias}
+              selected={cats}
+              onToggle={(id) =>
+                setCats((prev) => {
+                  const next = new Set(prev);
+                  if (next.has(id)) next.delete(id);
+                  else next.add(id);
+                  return next;
+                })
+              }
+            />
+          </Field>
+        </div>
+      </details>
       </form>
       {error ? (
         <p id="invitar-tutor-error" role="alert" className="mt-2 text-[13px] text-[#bf3333]">

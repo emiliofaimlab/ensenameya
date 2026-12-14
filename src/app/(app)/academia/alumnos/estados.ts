@@ -11,6 +11,9 @@ export type Alumno = {
   invited_at: string | null;
   accepted_at: string | null;
   reservas: number;
+  /** Reunión 11-dic · de `academy_members` (no los trae la RPC). */
+  display_name?: string | null;
+  group_id?: string | null;
 };
 
 /** `academy_members.status` → lo que ve la academia. */
@@ -20,7 +23,10 @@ export const ESTADO_ALUMNO: Record<string, { label: string; tone: PillTone }> = 
   removed: { label: "Baja", tone: "neutral" },
 };
 
-/** Nombre si tiene cuenta con nombre; si no, el correo. */
-export function nombreDeAlumno(a: Pick<Alumno, "full_name" | "email">): string {
-  return a.full_name?.trim() || a.email;
+/**
+ * El nombre que le puso la academia («Juan Pérez», reunión 11-dic); si no, el
+ * de su cuenta; si no, el correo.
+ */
+export function nombreDeAlumno(a: Pick<Alumno, "full_name" | "email" | "display_name">): string {
+  return a.display_name?.trim() || a.full_name?.trim() || a.email;
 }

@@ -12,7 +12,10 @@ import {
   PanelIconButton,
   StatusPill,
 } from "@/components/layout/panel-shell";
+import { Button } from "@/components/ui/button";
 import { AgregarAlumnos } from "./agregar-alumnos";
+import { moverAGrupo } from "./actions";
+import { Grupos, type Grupo } from "./grupos";
 import { BajaAlumno } from "./baja-alumno";
 import { ESTADO_ALUMNO, nombreDeAlumno, type Alumno } from "./estados";
 
@@ -64,23 +67,54 @@ function fechaDe(a: Alumno, tz: string): string {
 export default async function AcademiaAlumnosPage({
   searchParams,
 }: {
-  searchParams: Promise<{ a?: string }>;
+  searchParams: Promise<{ a?: string; g?: string }>;
 }) {
-  const { a } = await searchParams;
+  const { a, g } = await searchParams;
   const { academyId, verComoId } = await requireAcademiaPropia(a);
   const [tz, supabase] = await Promise.all([getUserTimezone(), createClient()]);
 
-  const { data, error } = await supabase.rpc("academia_alumnos", {
-    p_academy: academyId,
-  });
+  // Reunión 11-dic · grupos y el nombre que pone la academia viven en
+  // `academy_members`/`academy_groups`, no en la RPC: misma ola, en paralelo.
+  const [{ data, error }, gruposRes, extrasRes] = await Promise.all([
+    supabase.rpc("academia_alumnos", { p_academy: academyId }),
+    supabase.from("academy_groups").select("id, name").eq("academy_id", academyId).order("name"),
+    supabase
+      .from("academy_members")
+      .select("id, group_id, display_name")
+      .eq("academy_id", academyId)
+      .eq("role", "student"),
+  ]);
   // Regla de oro 10 · si falla, la lista vacía diría «todavía no agregaste
   // alumnos» teniendo cincuenta: se pinta el error, no el vacío.
   if (error) {
     console.error("[academia/alumnos] academia_alumnos:", error.code, error.message);
   }
-  const alumnos = (data ?? []) as Alumno[];
-  const enlace = (ruta: string) => enlaceAcademia(ruta, verComoId);
+  if (gruposRes.error) throw gruposRes.error;
+  if (extrasRes.error) throw extrasRes.error;
 
+  const extras = new Map((extrasRes.data ?? []).map((m) => [m.id, m]));
+  const todos = ((data ?? []) as Alumno[]).map((x) => ({
+    ...x,
+    display_name: extras.get(x.member_id)?.display_name ?? null,
+    group_id: extras.get(x.member_id)?.group_id ?? null,
+  }));
+  const vivos = todos.filter((x) => x.status !== "removed");
+  const grupos: Grupo[] = (gruposRes.data ?? []).map((gr) => ({
+    ...gr,
+    alumnos: vivos.filter((x) => x.group_id === gr.id).length,
+  }));
+  const nombreGrupo = new Map(grupos.map((gr) => [gr.id, gr.name]));
+  const actual = g === "sin-grupo" || nombreGrupo.has(g ?? "") ? (g as string) : null;
+  const alumnos =
+    actual === null ? todos
+    : actual === "sin-grupo" ? todos.filter((x) => !x.group_id)
+    : todos.filter((x) => x.group_id === actual);
+  const enlace = (ruta: string) => enlaceAcademia(ruta, verComoId);
+  const enlacesGrupo: Record<string, string> = {
+    todos: enlace("/academia/alumnos"),
+    "sin-grupo": enlace("/academia/alumnos?g=sin-grupo"),
+    ...Object.fromEntries(grupos.map((gr) => [gr.id, enlace(`/academia/alumnos?g=${gr.id}`)])),
+  };
   const activos = alumnos.filter((x) => x.status === "active").length;
   const invitados = alumnos.filter((x) => x.status === "invited").length;
 
@@ -99,6 +133,21 @@ export default async function AcademiaAlumnosPage({
           Agregar alumnos
         </h2>
         <AgregarAlumnos academyId={academyId} />
+      </PanelCard>
+
+      <PanelCard>
+        <h2 className="text-base font-semibold text-[#19191f]">Grupos</h2>
+        <p className="mt-0.5 mb-3 text-[12.5px] text-[#6b6b6b]">
+          Agrupa a tus alumnos por grado o sección para encontrarlos rápido.
+        </p>
+        <Grupos
+          academyId={academyId}
+          grupos={grupos}
+          actual={actual}
+          enlace={enlacesGrupo}
+          total={vivos.length}
+          sinGrupo={vivos.filter((x) => !x.group_id).length}
+        />
       </PanelCard>
 
       {error ? (
@@ -120,6 +169,26 @@ export default async function AcademiaAlumnosPage({
       ) : null}
 
       {!error && alumnos.length > 0 ? (
+        <form action={moverAGrupo}>
+        <input type="hidden" name="academyId" value={academyId} />
+        {grupos.length > 0 ? (
+          <PanelCard className="mb-3 flex flex-wrap items-center gap-2">
+            <label htmlFor="mover-grupo" className="text-[13px] text-[#404040]">
+              Mover los marcados a
+            </label>
+            <select
+              id="mover-grupo"
+              name="grupo"
+              className="h-9 rounded-[8px] border border-input bg-card px-2.5 text-[13px]"
+            >
+              {grupos.map((gr) => (
+                <option key={gr.id} value={gr.id}>{gr.name}</option>
+              ))}
+              <option value="">Sin grupo</option>
+            </select>
+            <Button type="submit" variant="outline" className="h-9">Mover</Button>
+          </PanelCard>
+        ) : null}
         <PanelCard className="px-5 py-2">
           {GRUPOS.map((g, i) => {
             const filas = alumnos.filter((x) => x.status === g.status);
@@ -144,6 +213,8 @@ export default async function AcademiaAlumnosPage({
                       academyId={academyId}
                       tz={tz}
                       href={enlace(`/academia/alumnos/${x.member_id}`)}
+                      grupo={x.group_id ? nombreGrupo.get(x.group_id) ?? null : null}
+                      marcable={grupos.length > 0}
                     />
                   ))}
                 </ul>
@@ -151,6 +222,7 @@ export default async function AcademiaAlumnosPage({
             );
           })}
         </PanelCard>
+        </form>
       ) : null}
     </AcademiaShell>
   );
@@ -166,11 +238,16 @@ function FilaDeAlumno({
   academyId,
   tz,
   href,
+  grupo,
+  marcable,
 }: {
   alumno: Alumno;
   academyId: string;
   tz: string;
   href: string;
+  grupo: string | null;
+  /** Con casilla para «Mover a grupo» (solo si hay grupos y no es baja). */
+  marcable: boolean;
 }) {
   const estado = ESTADO_ALUMNO[alumno.status] ?? ESTADO_ALUMNO.removed;
   const nombre = nombreDeAlumno(alumno);
@@ -179,9 +256,23 @@ function FilaDeAlumno({
 
   return (
     <li className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 py-3">
+      {marcable && alumno.status !== "removed" ? (
+        <input
+          type="checkbox"
+          name="member"
+          value={alumno.member_id}
+          aria-label={`Marcar a ${nombre}`}
+          className="size-4 accent-brand"
+        />
+      ) : null}
       <div className="min-w-[180px] flex-1">
         <p className="truncate text-[13px] font-semibold text-[#19191f]">
           {nombre}
+          {grupo ? (
+            <span className="ml-2 rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-[#404040]">
+              {grupo}
+            </span>
+          ) : null}
         </p>
         <p className="truncate text-[12px] text-[#404040]">
           {conNombre ? (

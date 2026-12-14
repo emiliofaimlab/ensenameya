@@ -74,9 +74,11 @@ export default async function AcademiaTutoresPage({
   const { academyId, verComoId } = await requireAcademiaPropia(a);
   const supabase = await createClient();
 
-  const [{ data, error }, tz] = await Promise.all([
+  const [{ data, error }, tz, cats] = await Promise.all([
     supabase.rpc("academia_tutores", { p_academy: academyId }),
     getUserTimezone(),
+    // Reunión 11-dic · las materias del paquete inicial (solo las activas).
+    supabase.from("categories").select("id, name").eq("is_active", true).order("sort_order"),
   ]);
   // Regla de oro 10: con error, `data` es null y «todavía no tienes tutores»
   // sería la mentira más creíble. Se avisa del fallo, no de una lista vacía.
@@ -91,7 +93,10 @@ export default async function AcademiaTutoresPage({
       title="Tutores"
       description="Invita a tus tutores y edita la ficha con la que los ven los alumnos."
     >
-      <InvitarTutor academyId={academyId} />
+      <InvitarTutor
+        academyId={academyId}
+        categorias={(cats.data ?? []).map((c) => ({ id: c.id, label: c.name }))}
+      />
 
       {/* ⚠️ `base` sin el `?a=` de «Ver como»: `PanelFiltro` pega `?f=` a pelo
           y con la query dentro saldría `?a=x?f=y`, que rompe los dos. Pulsar un

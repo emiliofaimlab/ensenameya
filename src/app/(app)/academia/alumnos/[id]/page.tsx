@@ -18,9 +18,11 @@ import { StudentAvatar } from "../../../tutor/student-avatar";
 import { BajaAlumno } from "../baja-alumno";
 import { ESTADO_ALUMNO, nombreDeAlumno, type Alumno } from "../estados";
 import { ASIGNADA, estadoDeReserva } from "../../reservas/estados";
+import { Button } from "@/components/ui/button";
+import { editarAlumno } from "../actions";
 import { AsignarHorario } from "./asignar-horario";
 import { Asignaciones } from "./asignaciones";
-import { EDITABLE, type Asignacion, type OfertaAsignable } from "./asignacion";
+import { EDITABLE, ofertasAsignables, type Asignacion, type OfertaAsignable } from "./asignacion";
 
 type Asistencia = Database["public"]["Functions"]["academia_asistencia"]["Returns"][number];
 type Oferta = Database["public"]["Functions"]["academia_ofertas"]["Returns"][number];
@@ -68,13 +70,19 @@ export default async function AcademiaAlumnoPage({
     createClient(),
   ]);
 
-  const { data: lista, error } = await supabase.rpc("academia_alumnos", {
-    p_academy: academyId,
-  });
+  const [{ data: lista, error }, gruposRes, extraRes] = await Promise.all([
+    supabase.rpc("academia_alumnos", { p_academy: academyId }),
+    supabase.from("academy_groups").select("id, name").eq("academy_id", academyId).order("name"),
+    supabase.from("academy_members").select("display_name, group_id").eq("id", id).maybeSingle(),
+  ]);
   // Regla de oro 10: un fallo no es «este alumno no existe».
   if (error) throw error;
-  const alumno = ((lista ?? []) as Alumno[]).find((x) => x.member_id === id);
-  if (!alumno) notFound();
+  if (gruposRes.error) throw gruposRes.error;
+  if (extraRes.error) throw extraRes.error;
+  const base = ((lista ?? []) as Alumno[]).find((x) => x.member_id === id);
+  if (!base) notFound();
+  const alumno: Alumno = { ...base, ...extraRes.data };
+  const grupos = gruposRes.data ?? [];
 
   // Sin perfil (invitado sin cuenta) no puede tener reservas: ni se pregunta.
   // Las asignaciones (L3 · `academia_asistencia`) y las ofertas asignables
@@ -114,18 +122,7 @@ export default async function AcademiaAlumnoPage({
     console.error("[academia/alumnos/[id]] academia_ofertas:", ofertasRes.error.code, ofertasRes.error.message);
 
   // RA-24 · solo las ofertas «La asigna la academia», activas y 1:1.
-  const ofertas: OfertaAsignable[] = ((ofertasRes.data ?? []) as Oferta[])
-    .filter((o) => o.assignment_mode === "assigned" && o.status === "active" && o.pricing_model !== "group")
-    .map((o) => ({
-      id: o.id,
-      title: o.title,
-      tutorName: o.tutor_name,
-      pricingModel: o.pricing_model,
-      priceAmount: Number(o.price_amount ?? 0),
-      currency: o.currency,
-      packageNumSessions: o.package_num_sessions,
-      sessionDurationMin: o.session_duration_min,
-    }));
+  const ofertas: OfertaAsignable[] = ofertasAsignables((ofertasRes.data ?? []) as Oferta[]);
 
   // Las sesiones de las asignaciones vivas: hacen falta para mover o cancelar
   // (`academia_reserva_sesiones`, porque `sessions` es de participante).
@@ -198,6 +195,39 @@ export default async function AcademiaAlumnoPage({
             : "Ve las mentorías privadas de tu academia."
       }
     >
+      {alumno.status !== "removed" ? (
+        <PanelCard>
+          <form action={editarAlumno} className="flex flex-wrap items-end gap-3">
+            <input type="hidden" name="academyId" value={academyId} />
+            <input type="hidden" name="memberId" value={alumno.member_id} />
+            <label className="grid gap-1.5 text-[13px] text-[#404040]">
+              Nombre para tu academia
+              <input
+                name="nombre"
+                defaultValue={alumno.display_name ?? ""}
+                placeholder={alumno.full_name || "Ej.: Juan Pérez"}
+                maxLength={120}
+                className="h-9 w-[240px] rounded-[8px] border border-input bg-card px-2.5"
+              />
+            </label>
+            <label className="grid gap-1.5 text-[13px] text-[#404040]">
+              Grupo
+              <select
+                name="grupo"
+                defaultValue={alumno.group_id ?? ""}
+                className="h-9 rounded-[8px] border border-input bg-card px-2.5"
+              >
+                <option value="">Sin grupo</option>
+                {grupos.map((g) => (
+                  <option key={g.id} value={g.id}>{g.name}</option>
+                ))}
+              </select>
+            </label>
+            <Button type="submit" variant="outline" className="h-9">Guardar</Button>
+          </form>
+        </PanelCard>
+      ) : null}
+
       <PanelCard className="flex flex-wrap items-center gap-5">
         <StudentAvatar
           student={{

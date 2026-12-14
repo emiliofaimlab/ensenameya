@@ -2,7 +2,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { requireRole } from "@/lib/auth/server";
-import { leerAcademias } from "@/lib/admin/academias";
+import { storageUrl } from "@/lib/catalog/format";
+import { leerAcademias, paisesDeCobro } from "@/lib/admin/academias";
 import { AdminShell } from "@/components/layout/admin-shell";
 import { createClient } from "@/lib/supabase/server";
 import { PanelCard, PanelCardTitle, PanelRow, StatusPill } from "@/components/layout/panel-shell";
@@ -34,12 +35,19 @@ export default async function AdminAcademiaPage({
   // L5 · las estadísticas (30 días UTC) en paralelo con la lista: sin ola nueva.
   // Un id que no es uuid no llega a la RPC (22P02 iría a error.tsx, no a 404).
   const supabase = await createClient();
-  const [todas, stats] = await Promise.all([
+  const [todas, stats, paises, imgs] = await Promise.all([
     leerAcademias(),
     UUID.test(id)
       ? supabase.rpc("academia_estadisticas", { p_academy: id })
       : Promise.resolve(null),
+    paisesDeCobro(),
+    // Reunión 11-dic · logo y portada vivos (`admin_academias` no los trae; el
+    // admin los lee por `academies_select_admin`).
+    UUID.test(id)
+      ? supabase.from("academies").select("logo_path, cover_path").eq("id", id).maybeSingle()
+      : Promise.resolve(null),
   ]);
+  if (imgs?.error) throw imgs.error;
   const a = todas.find((x) => x.id === id);
   if (!a || !stats) notFound();
   // Regla de oro 10: un fallo no se pinta como «cero ingresos».
@@ -126,6 +134,13 @@ export default async function AdminAcademiaPage({
       <PanelCard>
         <FormularioAcademia
           id={a.id}
+          paises={paises}
+          imagenes={{
+            logoPath: imgs?.data?.logo_path ?? "",
+            coverPath: imgs?.data?.cover_path ?? "",
+            logoUrl: storageUrl("avatars", imgs?.data?.logo_path ?? null),
+            coverUrl: storageUrl("avatars", imgs?.data?.cover_path ?? null),
+          }}
           inicial={{
             name: a.name, slug: a.slug, tagline: t(a.tagline), description: t(a.description),
             website: t(a.website), brand_color: t(a.brand_color), policies_url: t(a.policies_url),
