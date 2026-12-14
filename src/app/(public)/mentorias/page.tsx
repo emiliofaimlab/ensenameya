@@ -9,6 +9,8 @@ import { EmptyResults } from "@/components/catalog/empty-results";
 import { FilterPills } from "@/components/catalog/filter-pills";
 import { Pager } from "@/components/catalog/pager";
 import { ProductCard } from "@/components/catalog/product-card";
+import { PrivadasDeTuAcademia } from "@/components/catalog/privadas-de-tu-academia";
+import { privadasDelVisitante } from "@/app/(app)/mis-academias/datos";
 import {
   MODELS,
   tramosDePrecio,
@@ -77,7 +79,7 @@ export default async function ClassesPage({
   const price = tramosDePrecio(fx).find((r) => r.id === active.price);
   const sessions = SESSION_RANGES.find((r) => r.id === active.sessions);
 
-  const [{ products, hasMore, total }, categories] = await Promise.all([
+  const [{ products, hasMore, total }, categories, privadasTodas] = await Promise.all([
     listActiveProducts({
       categorySlug: active.cat,
       model: active.model as PricingModel | undefined,
@@ -91,7 +93,19 @@ export default async function ClassesPage({
       page,
     }),
     listActiveCategories(),
+    // Reunión 11-dic · las privadas de las academias de quien mira; sin
+    // sesión no hay consulta.
+    page === 1 ? privadasDelVisitante() : Promise.resolve([]),
   ]);
+  // Los filtros que se pueden aplicar en memoria. ponytail: el de precio no
+  // (tramos en la moneda del visitante); son pocas y van en su propia sección.
+  const privadas = privadasTodas.filter(
+    (p) =>
+      (!active.cat || p.categories.some((c) => c.slug === active.cat)) &&
+      (!active.model || p.pricingModel === active.model) &&
+      (!active.level || p.level === active.level) &&
+      (!active.lang || p.language === active.lang),
+  );
 
   /** Estado en la URL; al cambiar cualquier filtro se vuelve a la página 1. */
   const buildHref = (
@@ -376,6 +390,8 @@ export default async function ClassesPage({
                 ))}
               </div>
             )}
+
+            <PrivadasDeTuAcademia ofertas={privadas} className="mt-8" />
 
             <Pager
               page={page}

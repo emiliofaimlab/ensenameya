@@ -26,6 +26,8 @@ import { Container } from "@/components/layout/container";
 import { BookingPanel } from "@/components/catalog/booking-panel";
 import { hrefRegalar } from "@/components/catalog/regalo-links";
 import { ProductCard } from "@/components/catalog/product-card";
+import { PrivadasDeTuAcademia } from "@/components/catalog/privadas-de-tu-academia";
+import { privadasDelVisitante } from "@/app/(app)/mis-academias/datos";
 import { ShareButton } from "@/components/catalog/share-button";
 import { CancellationPolicy } from "@/components/catalog/cancellation-policy";
 import { LANGUAGES, LEVELS } from "@/components/catalog/product-filters";
@@ -192,6 +194,7 @@ export default async function TutorProfilePage({
     timeZone,
     formato,
     descargables,
+    privadasTodas,
   ] = await Promise.all([
     getTutorDetail(id),
     listTutorReviews(id),
@@ -212,7 +215,10 @@ export default async function TutorProfilePage({
           .order("created_at")
       ).data ?? [],
     ),
+    // Reunión 11-dic · las privadas de sus academias (abajo, las de ESTE tutor).
+    privadasDelVisitante(),
   ]);
+  const privadas = privadasTodas.filter((p) => p.tutor?.id === id);
   // L4 · D-8 · tutor de una academia suspendida o en borrador → 404, como si
   // no existiera. Sin `redirect()` (regla de oro 13).
   if (!data || data.academiaNoVisible) notFound();
@@ -928,9 +934,11 @@ export default async function TutorProfilePage({
                 Mentorías de {nombreCorto}
               </h2>
               {products.length === 0 ? (
-                <p className="mt-3.5 text-sm text-muted-foreground">
-                  Este tutor aún no publicó mentorías.
-                </p>
+                privadas.length > 0 ? null : (
+                  <p className="mt-3.5 text-sm text-muted-foreground">
+                    Este tutor aún no publicó mentorías.
+                  </p>
+                )
               ) : (
                 /* §2 · en móvil las mentorías van en FILA HORIZONTAL
                    DESPLAZABLE de tarjetas de 190 px: apiladas se comían la
@@ -951,6 +959,12 @@ export default async function TutorProfilePage({
                 </div>
               )}
             </div>
+
+            <PrivadasDeTuAcademia
+              ofertas={privadas}
+              className="max-lg:order-3"
+              gridClassName="grid gap-5 sm:grid-cols-2"
+            />
 
             {/* EY-248 · los PDFs del tutor, a cambio de nombre + email. Mismo
                 `order` que las mentorías: en móvil van justo debajo. */}

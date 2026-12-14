@@ -200,3 +200,16 @@ export async function ofertasPrivadas(
 
   return { ofertas, error: null };
 }
+
+/**
+ * Reunión 11-dic · las privadas reservables de TODAS las academias de quien
+ * mira, para el buscador, el listado de mentorías y la ficha del tutor. Sin
+ * sesión o sin academias no hay viaje. Un fallo devuelve `[]`: es una sección
+ * de más sobre una lista pública, no la lista (ya lo registra `ofertasPrivadas`).
+ */
+export async function privadasDelVisitante(): Promise<OfertaPrivada[]> {
+  const { academias } = await misAcademias();
+  if (academias.length === 0) return [];
+  const { ofertas } = await ofertasPrivadas(academias.map((a) => a.id));
+  return ofertas;
+}

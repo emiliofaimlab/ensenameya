@@ -7,6 +7,8 @@ import { Button } from "@/components/ui/button";
 import { categoryIcon } from "@/components/catalog/category-icons";
 import { EmptyResults } from "@/components/catalog/empty-results";
 import { ProductCard } from "@/components/catalog/product-card";
+import { PrivadasDeTuAcademia } from "@/components/catalog/privadas-de-tu-academia";
+import { privadasDelVisitante } from "@/app/(app)/mis-academias/datos";
 import { TutorCard } from "@/components/catalog/tutor-card";
 import {
   listCategoriesWithCounts,
@@ -48,13 +50,26 @@ export default async function SearchPage({
   // por texto dejan de tener sentido cuando ya estás dentro de una.
   const cat = sp.cat?.trim() || undefined;
 
-  const [productsRaw, tutorsRaw, matchedCategories, categories] =
+  const [productsRaw, tutorsRaw, matchedCategories, categories, privadasTodas] =
     await Promise.all([
       query ? searchProducts(query, cat) : Promise.resolve([]),
       query ? searchTutors(query, cat) : Promise.resolve([]),
       query && !cat ? searchCategories(query) : Promise.resolve([]),
       listCategoriesWithCounts(),
+      query ? privadasDelVisitante() : Promise.resolve([]),
     ]);
+  // Reunión 11-dic · las privadas de sus academias que casan con lo buscado:
+  // en memoria y sin acentos (son pocas; las públicas van por la BD).
+  const plano = (t: string | null | undefined) =>
+    (t ?? "").normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
+  const terminos = plano(query).split(/\s+/).filter(Boolean);
+  const privadas = privadasTodas.filter((p) => {
+    if (cat && !p.categories.some((c) => c.slug === cat)) return false;
+    const texto = plano(
+      [p.title, p.outcome, p.tutor?.displayName, ...p.categories.map((c) => c.name)].join(" "),
+    );
+    return terminos.every((t) => texto.includes(t));
+  });
   const catName = categories.find((c) => c.slug === cat)?.name ?? cat;
 
   // "Mejor valorados" reordena en memoria: son ≤12 filas ya traídas, no merece
@@ -325,6 +340,15 @@ export default async function SearchPage({
                     ))}
                   </div>
                 </section>
+              ) : null}
+
+              {show("productos") ? (
+                <PrivadasDeTuAcademia
+                  ofertas={privadas}
+                  className="mt-8"
+                  gridClassName="grid gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4"
+                  compact
+                />
               ) : null}
 
               {show("tutores") && tutors.length > 0 ? (
