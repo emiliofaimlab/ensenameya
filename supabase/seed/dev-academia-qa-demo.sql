@@ -88,6 +88,31 @@ begin
   perform set_config('request.jwt.claims', '', true);
 end $$;
 
+-- Reunión 11-dic (20261214130000 / 20261214150000) · grupo, anuncio y una
+-- privada enseñada en la ficha. Directo a las tablas: el seed corre como
+-- postgres y las RPC piden la sesión de la academia. Idempotente.
+with ac as (select id from public.academies where slug = 'academia-qa'),
+g as (
+  insert into public.academy_groups (academy_id, name)
+  select id, '5.º B' from ac
+  on conflict (academy_id, name) do update set name = excluded.name
+  returning id
+)
+update public.academy_members m set group_id = (select id from g)
+  from ac
+ where m.academy_id = ac.id and m.role = 'student'
+   and m.email in ('qa+academia-alumno1@faimlab.com', 'qa+academia-alumno2@faimlab.com');
+
+insert into public.academy_announcements (academy_id, audience, title, body)
+select a.id, 'all', 'Semana de exámenes', 'Del 11 al 15 de enero no hay clases de refuerzo. Mucho éxito.'
+  from public.academies a
+ where a.slug = 'academia-qa'
+   and not exists (select 1 from public.academy_announcements x
+                    where x.academy_id = a.id and x.title = 'Semana de exámenes');
+
+update public.products set mostrar_en_ficha = true
+ where id = 'ac7a0001-0000-4000-8000-000000000002';
+
 update public.notifications n set status = 'failed'
  where n.status = 'pending'
    and n.recipient_id in (select id from auth.users where email like 'qa+academia-%@faimlab.com');
