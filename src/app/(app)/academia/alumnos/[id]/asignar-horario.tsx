@@ -148,7 +148,7 @@ export function AsignarHorario({
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-3">
         <p className="text-[13px] text-[#6b6b6b]">
-          Ponle al alumno una agenda fija con una oferta «La asigna la academia».
+          Ponle al alumno una agenda fija con una clase «La asigna la academia».
         </p>
         <Button
           type="button"
@@ -166,8 +166,8 @@ export function AsignarHorario({
 
       {ofertas.length === 0 ? (
         <p className="text-xs text-[#6b6b6b]">
-          No tienes ofertas activas con agenda «La asigna la academia». Crea una
-          en Ofertas para poder asignarle un horario.
+          No tienes clases activas con agenda «La asigna la academia». Crea una
+          en Clases para poder asignarle un horario.
         </p>
       ) : null}
 

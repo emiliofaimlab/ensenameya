@@ -3,7 +3,6 @@ import Link from "next/link";
 import { requireAcademiaPropia } from "@/lib/auth/academia";
 import { createClient } from "@/lib/supabase/server";
 import { horasSemana, type Rule } from "@/lib/availability";
-import { cn } from "@/lib/utils";
 import { enlaceAcademia } from "@/components/academia/enlaces";
 import { AcademiaShell } from "@/components/layout/academia-shell";
 import {
@@ -13,6 +12,7 @@ import {
   type PillTone,
 } from "@/components/layout/panel-shell";
 import { PanelCounter } from "@/components/layout/panel-controls";
+import { SelectQueNavega } from "@/components/academia/select-que-navega";
 import type { Database } from "@/lib/database.types";
 import type { Exception } from "@/app/(app)/tutor/availability/exceptions-manager";
 import { CalendarioDelMes } from "@/app/(app)/tutor/availability/calendario-del-mes";
@@ -34,8 +34,8 @@ export const metadata = { title: "Horarios · Enséñame Ya" };
  *  `ExceptionsManager`), que con la prop `guardar` escriben por
  *  `academia_guardar_horario` en vez de tocar la tabla.
  *
- *  Encima, el tutor cuya agenda se edita (`?t=<profile_id>`), en chips con la
- *  forma de `PanelFiltro`; aquí SÍ navegan, porque cada tutor es otra lectura.
+ *  Encima, el tutor cuya agenda se edita (`?t=<profile_id>`), en un
+ *  desplegable con buscador que navega: cada tutor es otra lectura.
  *  Debajo, la bandeja de peticiones de día libre (`academia_peticiones`) con
  *  Aceptar / Rechazar, copiando `tutor/reservas/booking-actions.tsx`.
  *
@@ -193,35 +193,27 @@ export default async function AcademiaHorariosPage({
       ) : null}
 
       {activos.length > 0 ? (
-        // Misma forma que los chips de `PanelFiltro`. Son enlaces y no
-        // interruptores: cada tutor es otra lectura en servidor.
-        <nav aria-label="Tutor" className="flex flex-wrap gap-2">
-          {activos.map((x) => {
-            const on = x.profile_id === elegido?.profile_id;
-            const n = pendientesDe(x.profile_id);
-            return (
-              <Link
-                key={x.profile_id}
-                href={enlace(`/academia/horarios?t=${x.profile_id}`)}
-                aria-current={on ? "page" : undefined}
-                className={cn(
-                  "inline-flex h-9 items-center gap-1.5 rounded-full border px-4 text-[13px] transition-colors",
-                  on
-                    ? "border-brand-foreground bg-brand-foreground font-semibold text-white"
-                    : "border-[#e0e0e0] bg-card text-[#6b6b6b] hover:border-brand hover:text-brand",
-                )}
-              >
-                {nombreDe(x)}
-                <PanelCounter value={n} tone={on ? "activo" : "naranja"} />
-                {n > 0 ? (
-                  <span className="sr-only">
-                    , {n} {n === 1 ? "petición pendiente" : "peticiones pendientes"}
-                  </span>
-                ) : null}
-              </Link>
-            );
-          })}
-        </nav>
+        // Lote 1 · desplegable con buscador en vez de chips: con muchos tutores
+        // los chips no cabían. Cada opción navega (otra lectura en servidor).
+        <div className="flex max-w-sm flex-col gap-1.5">
+          <label htmlFor="h-tutor" className="text-[13px] font-medium text-[#333333]">
+            Tutor
+          </label>
+          <SelectQueNavega
+            id="h-tutor"
+            ariaLabel="Tutor"
+            value={elegido ? enlace(`/academia/horarios?t=${elegido.profile_id}`) : ""}
+            options={activos.map((x) => {
+              const n = pendientesDe(x.profile_id);
+              return {
+                value: enlace(`/academia/horarios?t=${x.profile_id}`),
+                label: nombreDe(x),
+                search: x.email ?? undefined,
+                hint: n > 0 ? `${n} ${n === 1 ? "petición" : "peticiones"}` : undefined,
+              };
+            })}
+          />
+        </div>
       ) : null}
 
       {elegido && errorHorario ? (

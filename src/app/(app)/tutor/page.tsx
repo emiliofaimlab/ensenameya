@@ -36,7 +36,6 @@ import { TutorShell } from "@/components/layout/tutor-shell";
 import { Button } from "@/components/ui/button";
 import { InvitacionesAcademia } from "@/components/tutor/invitaciones-academia";
 import { miAcademiaDeTutor } from "@/lib/tutor/mi-academia";
-import { AvisoAcademia } from "./aviso-academia";
 
 export const metadata = { title: "Panel del tutor · Enséñame Ya" };
 
@@ -418,9 +417,6 @@ export default async function TutorHomePage() {
       title={firstName ? `Hola, ${firstName}` : "Tu panel"}
       description={saludo(clasesHoy, porAtenderTotal)}
     >
-      {/* L3 · «Das clases con {Academia}» (REQUERIMIENTOS §5). */}
-      {academia ? <AvisoAcademia academia={academia} /> : null}
-
       {/* L3 · invitaciones de academia para la cuenta que ya existía. Va en
           su propio `Suspense`: hace su consulta al renderizarse, y así no
           retiene el resto del panel. No pinta nada si no hay ninguna. */}

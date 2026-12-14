@@ -2,6 +2,7 @@ import { EyeIcon, VideoIcon } from "lucide-react";
 import Link from "next/link";
 
 import { requireTutorProfile } from "@/lib/auth/tutor";
+import { academiaDelTutorParaMenu } from "@/lib/tutor/mi-academia";
 import { getFormatoHora, getUserTimezone } from "@/lib/auth/server";
 import { createClient } from "@/lib/supabase/server";
 import { formatMoney } from "@/lib/catalog/format";
@@ -463,7 +464,13 @@ function fechaDeReserva(b: Reserva): string | null {
  */
 export default async function TutorReservasPage() {
   const { userId } = await requireTutorProfile();
-  const [tz, formato] = await Promise.all([getUserTimezone(), getFormatoHora()]);
+  // Lote 1 · el tutor de academia lo llama «Mis clases». Memoizada: el layout
+  // de `(app)` ya la pidió en esta petición, no cuesta otro viaje.
+  const [tz, formato, academia] = await Promise.all([
+    getUserTimezone(),
+    getFormatoHora(),
+    academiaDelTutorParaMenu(),
+  ]);
   // ⚠️ Esta pantalla ya NO lee `searchParams`, y no es un descuido: el filtro
   // vive en el cliente (`PanelFiltro`). Además de ahorrar las once consultas de
   // cada clic, deja de meter `?f=` en la clave del segmento de página, así que
@@ -578,7 +585,7 @@ export default async function TutorReservasPage() {
   return (
     <TutorShell
       userId={userId}
-      title="Reservas"
+      title={academia ? "Mis clases" : "Reservas"}
       // §4.1 · una línea. Las 24 h ya no se explican aquí: viven donde ocurren,
       // dentro del bloque «Por aceptar», que es la única lista a la que aplican
       // (una mentoría que se confirma sola nunca pasa por ahí, así que la

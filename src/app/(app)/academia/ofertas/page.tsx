@@ -18,7 +18,7 @@ import type { Database } from "@/lib/database.types";
 import { AGENDA_OFERTA, ESTADO_OFERTA } from "./estados";
 import { OfertaEstado } from "./oferta-estado";
 
-export const metadata = { title: "Ofertas · Enséñame Ya" };
+export const metadata = { title: "Clases · Enséñame Ya" };
 
 /*
  * ═══════════════════════════════════════════════════════════════════════════
@@ -65,7 +65,7 @@ const filtrosDe = (o: Oferta) =>
     .join(" ");
 
 function subtitulo(total: number, activas: number): string {
-  const cuenta = `${total} ${total === 1 ? "oferta" : "ofertas"}`;
+  const cuenta = `${total} ${total === 1 ? "clase" : "clases"}`;
   if (activas === 0) return `${cuenta} · ninguna se ofrece ahora mismo`;
   return `${cuenta} · ${activas} se ${activas === 1 ? "ofrece" : "ofrecen"} ahora mismo`;
 }
@@ -90,7 +90,7 @@ export default async function AcademiaOfertasPage({
   return (
     <AcademiaShell
       verComoId={verComoId}
-      title="Ofertas"
+      title="Clases"
       description={
         ofertas.length
           ? subtitulo(ofertas.length, activas)
@@ -98,7 +98,7 @@ export default async function AcademiaOfertasPage({
       }
       actions={
         <Button asChild className="h-[45px] rounded-[8px] px-5 font-semibold">
-          <Link href={enlace("/academia/ofertas/nueva")}>Crear oferta</Link>
+          <Link href={enlace("/academia/ofertas/nueva")}>Crear clase</Link>
         </Button>
       }
     >
@@ -107,11 +107,11 @@ export default async function AcademiaOfertasPage({
         <PanelCard className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <p className="text-sm font-semibold text-[#19191f]">
-              Por ahora solo ofertas gratuitas
+              Por ahora solo clases gratuitas
             </p>
             <p className="mt-0.5 text-[12.5px] text-[#6b6b6b]">
               Tu academia todavía no tiene comisión acordada con Enséñame Ya.
-              Cuando la tenga, podrás poner precio a tus ofertas.
+              Cuando la tenga, podrás poner precio a tus clases.
             </p>
           </div>
           <StatusPill tone="blue">Sin comisión</StatusPill>
@@ -121,8 +121,8 @@ export default async function AcademiaOfertasPage({
       {/* ⚠️ `base` sin el `?a=` de «Ver como»: ver `academia/tutores/page.tsx`. */}
       <PanelFiltro
         base="/academia/ofertas"
-        etiqueta="Filtrar ofertas"
-        sufijo={{ uno: "oferta", varios: "ofertas" }}
+        etiqueta="Filtrar clases"
+        sufijo={{ uno: "clase", varios: "clases" }}
         chips={FILTROS.map((x) => {
           const total = ofertas.filter(x.match).length;
           return {
@@ -136,7 +136,7 @@ export default async function AcademiaOfertasPage({
         {error ? (
           <PanelCard className="border-[#f0bfbf] bg-[#fdf5f5]">
             <p className="text-[13px] text-[#bf3333]">
-              No pudimos cargar tus ofertas. Recarga la página; si vuelve a
+              No pudimos cargar tus clases. Recarga la página; si vuelve a
               fallar, escríbenos a soporte.
             </p>
           </PanelCard>
@@ -145,11 +145,11 @@ export default async function AcademiaOfertasPage({
         {!error && ofertas.length === 0 ? (
           <PanelCard>
             <p className="text-[13px] text-[#6b6b6b]">
-              Aún no tienes ofertas. Crea la primera y asígnasela a uno de tus
+              Aún no tienes clases. Crea la primera y asígnasela a uno de tus
               tutores activos.
             </p>
             <Button asChild className="mt-4 h-10 rounded-[8px] font-semibold">
-              <Link href={enlace("/academia/ofertas/nueva")}>Crear mi primera oferta</Link>
+              <Link href={enlace("/academia/ofertas/nueva")}>Crear mi primera clase</Link>
             </Button>
           </PanelCard>
         ) : null}
@@ -157,7 +157,7 @@ export default async function AcademiaOfertasPage({
         {!error && ofertas.length > 0
           ? FILTROS.filter((x) => !ofertas.some(x.match)).map((x) => (
               <PanelCard key={x.id} data-f={x.id}>
-                <p className="text-[13px] text-[#6b6b6b]">No tienes ofertas {x.vacio}.</p>
+                <p className="text-[13px] text-[#6b6b6b]">No tienes clases {x.vacio}.</p>
               </PanelCard>
             ))
           : null}
@@ -232,7 +232,7 @@ export default async function AcademiaOfertasPage({
 
                       <div className="ml-auto flex shrink-0 items-center gap-2">
                         {editable ? (
-                          <PanelIconButton asChild label={`Editar oferta: ${o.title}`}>
+                          <PanelIconButton asChild label={`Editar clase: ${o.title}`}>
                             <Link href={enlace(`/academia/ofertas/${o.id}`)}>
                               <PencilIcon aria-hidden className="size-4" />
                             </Link>

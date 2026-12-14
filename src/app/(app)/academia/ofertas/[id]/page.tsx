@@ -9,7 +9,7 @@ import type { Database } from "@/lib/database.types";
 import { OfertaForm, type OfertaInicial } from "../oferta-form";
 
 /** Título FIJO, sin el nombre de la oferta (como `tutor/products/[id]/edit`). */
-export const metadata = { title: "Editar oferta · Enséñame Ya" };
+export const metadata = { title: "Editar clase · Enséñame Ya" };
 
 type Tutor = Database["public"]["Functions"]["academia_tutores"]["Returns"][number];
 
@@ -75,15 +75,15 @@ export default async function AcademiaEditarOfertaPage({
     .filter((t) => t.estado === "activo" && t.profile_id)
     .map((t) => ({ id: t.profile_id, nombre: t.full_name?.trim() || t.email || "Tutor" }));
 
-  const back = { href: enlaceAcademia("/academia/ofertas", verComoId), label: "Volver a ofertas" };
+  const back = { href: enlaceAcademia("/academia/ofertas", verComoId), label: "Volver a clases" };
 
   if (o.status === "archived") {
     return (
-      <AcademiaShell verComoId={verComoId} title="Editar oferta" back={back}>
+      <AcademiaShell verComoId={verComoId} title="Editar clase" back={back}>
         <PanelCard>
           <p className="text-[13px] text-[#6b6b6b]">
             «{inicial.title}» está archivada y ya no se puede editar. Si quieres
-            volver a ofrecerla, crea una oferta nueva.
+            volver a ofrecerla, crea una clase nueva.
           </p>
         </PanelCard>
       </AcademiaShell>
@@ -93,7 +93,7 @@ export default async function AcademiaEditarOfertaPage({
   return (
     <AcademiaShell
       verComoId={verComoId}
-      title="Editar oferta"
+      title="Editar clase"
       description={inicial.title}
       back={back}
     >

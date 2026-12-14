@@ -395,7 +395,7 @@ export const ACADEMIA_ITEMS: Item[] = [
   { href: "/academia/perfil", label: "Perfil", icon: Building2Icon },
   { href: "/academia/tutores", label: "Tutores", icon: UsersIcon },
   { href: "/academia/alumnos", label: "Alumnos", icon: GraduationCapIcon },
-  { href: "/academia/ofertas", label: "Ofertas", icon: BookOpenIcon },
+  { href: "/academia/ofertas", label: "Clases", icon: BookOpenIcon },
   { href: "/academia/horarios", label: "Horarios", icon: CalendarPlusIcon },
   { href: "/academia/reservas", label: "Reservas", icon: TicketIcon },
   { href: "/academia/chat", label: "Chat", icon: MessageSquareIcon },
@@ -481,11 +481,19 @@ const OCULTOS_TUTOR_DE_ACADEMIA = new Set([
 function sinLoDelIndependiente(items: Item[]): Item[] {
   return items
     .filter((i) => !OCULTOS_TUTOR_DE_ACADEMIA.has(i.href))
-    .map((i) =>
-      i.children
-        ? { ...i, children: i.children.filter((c) => !OCULTOS_TUTOR_DE_ACADEMIA.has(c.href)) }
-        : i,
-    );
+/** Lote 1 · lenguaje escolar para el tutor de academia (el independiente no cambia). */
+const RENOMBRES_TUTOR_DE_ACADEMIA: Record<string, string> = {
+  "/tutor/availability": "Horario",
+  "/tutor/reservas": "Mis clases",
+};
+
+    .map((i) => ({
+      ...i,
+      label: RENOMBRES_TUTOR_DE_ACADEMIA[i.href] ?? i.label,
+      ...(i.children
+        ? { children: i.children.filter((c) => !OCULTOS_TUTOR_DE_ACADEMIA.has(c.href)) }
+        : {}),
+    }));
 }
 
 /** Pega `?<query>` a un enlace del menú, respetando un `#ancla` o una `?` previa. */

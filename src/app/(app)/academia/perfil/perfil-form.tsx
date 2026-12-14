@@ -150,14 +150,23 @@ export function PerfilAcademiaForm({
         htmlFor="ac-color"
         hint="Se usa como acento en tu página pública: el aro del logo y las iniciales."
       >
-        <Input
-          id="ac-color"
-          value={d.brand_color}
-          onChange={set("brand_color")}
-          maxLength={7}
-          placeholder="#0080ff"
-          className={FIELD_CLASS}
-        />
+        <div className="flex gap-2">
+          <input
+            type="color"
+            aria-label="Elegir color de marca"
+            value={COLOR.test(d.brand_color) ? d.brand_color : "#0080ff"}
+            onChange={set("brand_color")}
+            className="h-11 w-14 shrink-0 cursor-pointer rounded-[8px] border border-[#e5e5e5] bg-white p-1"
+          />
+          <Input
+            id="ac-color"
+            value={d.brand_color}
+            onChange={set("brand_color")}
+            maxLength={7}
+            placeholder="#0080ff"
+            className={FIELD_CLASS}
+          />
+        </div>
       </Field>
 
       <Field label="Sitio web" htmlFor="ac-website">

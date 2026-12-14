@@ -174,6 +174,9 @@ export function OfertaForm({
     inicial?.assignment_mode === "assigned" ? "assigned" : "booking",
   );
   const [autoAccept, setAutoAccept] = useState(inicial?.auto_accept_bookings ?? true);
+  // Una pública siempre la reserva el alumno: `assigned` es para alumnos de
+  // la lista de la academia (RA-24), que una pública no tiene.
+  const agendaEfectiva = visibilidad === "private" ? agenda : "booking";
   const [cover, setCover] = useState<File | null>(null);
   const [errores, setErrores] = useState<Errores>({});
   const [loading, setLoading] = useState(false);
@@ -197,7 +200,7 @@ export function OfertaForm({
 
   function validar(): Errores {
     const e: Errores = {};
-    if (!tutorId) e.tutor_id = "Elige el tutor que da la oferta.";
+    if (!tutorId) e.tutor_id = "Elige el tutor que da la clase.";
     if (!titulo.trim()) e.title = "Escribe un título.";
     if (selected.size === 0) e.categorias = "Elige al menos una categoría.";
     if (dePago && !(Number(precio) > 0)) e.price = "Indica un precio mayor que 0, o márcala gratis.";
@@ -257,7 +260,7 @@ export function OfertaForm({
       auto_accept_bookings: autoAccept,
       image_path: imagePath,
       visibility: visibilidad,
-      assignment_mode: agenda,
+      assignment_mode: agendaEfectiva,
     };
 
     const res = await fetch("/api/academia/ofertas", {
@@ -274,7 +277,7 @@ export function OfertaForm({
       return;
     }
 
-    toast.success(isEdit ? "Cambios guardados." : "Oferta creada como borrador. Publícala desde la lista.");
+    toast.success(isEdit ? "Cambios guardados." : "Clase creada como borrador. Publícala desde la lista.");
     router.push(enlace("/academia/ofertas"));
     router.refresh();
   }
@@ -289,7 +292,7 @@ export function OfertaForm({
 
         <div className="grid gap-1.5 sm:max-w-md">
           <Label htmlFor="tutor_id" className={LABEL}>
-            Tutor que da la oferta
+            Tutor que da la clase
           </Label>
           <select
             id="tutor_id"
@@ -312,7 +315,7 @@ export function OfertaForm({
           <ErrorCampo id="tutor_id" msg={errores.tutor_id} />
           {tutorBloqueado ? (
             <p className="text-xs text-[#6b6b6b]">
-              Esta oferta tiene reservas en curso: para cambiar de tutor,
+              Esta clase tiene reservas en curso: para cambiar de tutor,
               reasigna cada reserva desde{" "}
               <Link href={enlace("/academia/reservas")} className="font-semibold text-brand hover:underline">
                 Reservas
@@ -321,7 +324,7 @@ export function OfertaForm({
             </p>
           ) : tutorFuera ? (
             <p className="text-xs text-[#8f6110]">
-              El tutor de esta oferta ya no está activo en tu academia. Elige
+              El tutor de esta clase ya no está activo en tu academia. Elige
               otro para poder guardarla.
             </p>
           ) : tutores.length === 0 ? (
@@ -482,7 +485,7 @@ export function OfertaForm({
       <PanelCard className="flex flex-col gap-4">
         <h2 className={CARD_TITLE}>Formato, precio y duración</h2>
 
-        <div role="radiogroup" aria-label="Tipo de oferta" className="grid gap-3 sm:grid-cols-3">
+        <div role="radiogroup" aria-label="Tipo de clase" className="grid gap-3 sm:grid-cols-3">
           {PRICING.map((p) => (
             <OpcionTarjeta
               key={p.id}
@@ -524,7 +527,7 @@ export function OfertaForm({
         </div>
         {!conComision && dePago ? (
           <p className="text-xs text-[#8f6110]">
-            Tu academia ya no tiene comisión acordada: esta oferta solo se
+            Tu academia ya no tiene comisión acordada: esta clase solo se
             podrá guardar como gratuita.
           </p>
         ) : null}
@@ -629,10 +632,15 @@ export function OfertaForm({
         </div>
       </PanelCard>
 
-      {/* ── 3 · Visibilidad y agenda (RA-23) ──────────────────────────── */}
+      {/* ── 3 · Visibilidad y agenda (RA-23) ──────────────────────────────
+          Lote 1 · tres bloques. «¿Quién elige el horario?» solo para las de
+          tus alumnos (`assigned` es para alumnos de su lista, RA-24) y
+          «¿Cómo se confirma?» solo cuando reserva el alumno. */}
       <PanelCard className="flex flex-col gap-4">
-        <h2 className={CARD_TITLE}>Quién la ve y cómo se agenda</h2>
-
+        <h2 className={CARD_TITLE}>¿Quién la ve?</h2>
+        <p className="-mt-2 text-[13px] text-[#6b6b6b]">
+          Decide si la clase sale en el catálogo o queda solo para los alumnos de tu academia.
+        </p>
         <div role="radiogroup" aria-label="Visibilidad" className="grid gap-3 sm:grid-cols-2">
           <OpcionTarjeta
             icon={GlobeIcon}
@@ -640,7 +648,7 @@ export function OfertaForm({
             descripcion={
               permitePublicas
                 ? "Sale en el catálogo de Enséñame Ya para cualquier alumno."
-                : "Enséñame Ya todavía no habilitó ofertas públicas para tu academia."
+                : "Enséñame Ya todavía no habilitó clases públicas para tu academia."
             }
             selected={visibilidad === "public"}
             onSelect={() => setVisibilidad("public")}
@@ -656,29 +664,43 @@ export function OfertaForm({
         </div>
         {!permitePublicas && visibilidad === "public" ? (
           <p className="text-xs text-[#8f6110]">
-            Enséñame Ya retiró el permiso de ofertas públicas: déjala solo para
+            Enséñame Ya retiró el permiso de clases públicas: déjala solo para
             tus alumnos para poder guardarla.
           </p>
         ) : null}
+      </PanelCard>
 
-        <div role="radiogroup" aria-label="Agenda" className="grid gap-3 sm:grid-cols-2">
-          <OpcionTarjeta
-            icon={CalendarCheckIcon}
-            titulo={AGENDA_OFERTA.booking}
-            descripcion="El alumno elige la hora en la disponibilidad del tutor."
-            selected={agenda === "booking"}
-            onSelect={() => setAgenda("booking")}
-          />
-          <OpcionTarjeta
-            icon={CalendarClockIcon}
-            titulo={AGENDA_OFERTA.assigned}
-            descripcion="El alumno no elige la hora: tu academia le asigna el horario."
-            selected={agenda === "assigned"}
-            onSelect={() => setAgenda("assigned")}
-          />
-        </div>
+      {visibilidad === "private" ? (
+        <PanelCard className="flex flex-col gap-4">
+          <h2 className={CARD_TITLE}>¿Quién elige el horario?</h2>
+          <p className="-mt-2 text-[13px] text-[#6b6b6b]">
+            El alumno puede reservar en la agenda del tutor, o tu academia le asigna un horario fijo.
+          </p>
+          <div role="radiogroup" aria-label="Agenda" className="grid gap-3 sm:grid-cols-2">
+            <OpcionTarjeta
+              icon={CalendarCheckIcon}
+              titulo={AGENDA_OFERTA.booking}
+              descripcion="El alumno elige la hora en la disponibilidad del tutor."
+              selected={agenda === "booking"}
+              onSelect={() => setAgenda("booking")}
+            />
+            <OpcionTarjeta
+              icon={CalendarClockIcon}
+              titulo={AGENDA_OFERTA.assigned}
+              descripcion="El alumno no elige la hora: tu academia le asigna el horario."
+              selected={agenda === "assigned"}
+              onSelect={() => setAgenda("assigned")}
+            />
+          </div>
+        </PanelCard>
+      ) : null}
 
-        {agenda === "booking" ? (
+      {agendaEfectiva === "booking" ? (
+        <PanelCard className="flex flex-col gap-4">
+          <h2 className={CARD_TITLE}>¿Cómo se confirma?</h2>
+          <p className="-mt-2 text-[13px] text-[#6b6b6b]">
+            Qué pasa cuando un alumno reserva: si queda confirmada al momento o la acepta el tutor.
+          </p>
           <div role="radiogroup" aria-label="Aceptación de reservas" className="grid gap-3 sm:grid-cols-2">
             <OpcionTarjeta
               icon={UserCheckIcon}
@@ -695,15 +717,15 @@ export function OfertaForm({
               onSelect={() => setAutoAccept(false)}
             />
           </div>
-        ) : null}
-      </PanelCard>
+        </PanelCard>
+      ) : null}
 
       <div className="flex flex-wrap items-center justify-end gap-3">
         <Button asChild variant="outline" className="h-[45px] rounded-[8px] px-5">
           <Link href={enlace("/academia/ofertas")}>Cancelar</Link>
         </Button>
         <Button type="submit" disabled={loading} className="h-[45px] rounded-[8px] px-5 font-semibold">
-          {loading ? "Guardando…" : isEdit ? "Guardar cambios" : "Crear oferta"}
+          {loading ? "Guardando…" : isEdit ? "Guardar cambios" : "Crear clase"}
         </Button>
       </div>
     </form>

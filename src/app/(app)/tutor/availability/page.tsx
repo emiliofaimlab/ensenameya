@@ -131,7 +131,7 @@ export default async function TutorAvailabilityPage() {
   return (
     <TutorShell
       userId={userId}
-      title="Disponibilidad"
+      title={deAcademia ? "Horario" : "Disponibilidad"}
       /* §3.1 · la cabecera sustituye a «Tus horarios se muestran en tu zona
          horaria»: dice lo mismo pero CON el dato —cuánto abres, en qué zona y
          qué hora es ahí ahora—, y ofrece el único sitio donde se cambia. */

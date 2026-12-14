@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useContext } from "react";
+import { usePathname } from "next/navigation";
 
 /**
  * L3 · «Panel del tutor de academia» (REQUERIMIENTOS §5) · ¿el tutor con sesión
@@ -37,4 +38,14 @@ export function TutorDeAcademiaProvider({
 
 export function useTutorDeAcademia(): boolean {
   return useContext(TutorDeAcademiaContext);
+}
+
+/**
+ * Lote 1 · pinta `children` (el banner de la academia, renderizado en
+ * servidor) solo en las rutas de `/tutor`. El layout común no ve la ruta:
+ * este envoltorio de cliente sí, y sigue la navegación.
+ */
+export function SoloEnRutasDeTutor({ children }: { children: React.ReactNode }) {
+  const ruta = usePathname();
+  return ruta === "/tutor" || ruta.startsWith("/tutor/") ? children : null;
 }

@@ -12,10 +12,16 @@ import { AppChrome } from "@/components/layout/app-chrome";
 import { ChatLauncher } from "@/components/chat/chat-launcher";
 import { PostHogIdentidad } from "@/components/analitica/posthog-identidad";
 import { MiAcademiaProvider } from "@/components/academia/mi-academia";
-import { TutorDeAcademiaProvider } from "@/components/layout/tutor-de-academia";
+import { Suspense } from "react";
+
+import {
+  SoloEnRutasDeTutor,
+  TutorDeAcademiaProvider,
+} from "@/components/layout/tutor-de-academia";
 import { academiaDelTutorParaMenu } from "@/lib/tutor/mi-academia";
 import { MisAcademiasProvider } from "@/components/layout/app-sidebar";
 import { tengoAcademiasDeAlumno } from "./mis-academias/datos";
+import { AvisoAcademia, AvisoAcademiaConPortada } from "./tutor/aviso-academia";
 
 export default async function AppLayout({
   children,
@@ -104,6 +110,14 @@ export default async function AppLayout({
       <main className="flex flex-1 flex-col">
         <MiAcademiaProvider value={academia}>
           <TutorDeAcademiaProvider value={Boolean(academiaDelTutor)}>
+            {/* Lote 1 · banner de la academia arriba de TODAS las de `/tutor`. */}
+            {academiaDelTutor ? (
+              <SoloEnRutasDeTutor>
+                <Suspense fallback={<AvisoAcademia academia={academiaDelTutor} portada={null} />}>
+                  <AvisoAcademiaConPortada academia={academiaDelTutor} />
+                </Suspense>
+              </SoloEnRutasDeTutor>
+            ) : null}
             <MisAcademiasProvider value={misAcademias}>
               {children}
             </MisAcademiasProvider>

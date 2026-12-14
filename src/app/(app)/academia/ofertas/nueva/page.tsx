@@ -5,7 +5,7 @@ import { AcademiaShell } from "@/components/layout/academia-shell";
 import type { Database } from "@/lib/database.types";
 import { OfertaForm } from "../oferta-form";
 
-export const metadata = { title: "Nueva oferta · Enséñame Ya" };
+export const metadata = { title: "Nueva clase · Enséñame Ya" };
 
 type Tutor = Database["public"]["Functions"]["academia_tutores"]["Returns"][number];
 
@@ -41,9 +41,9 @@ export default async function AcademiaNuevaOfertaPage({
   return (
     <AcademiaShell
       verComoId={verComoId}
-      title="Nueva oferta"
+      title="Nueva clase"
       description="Elige el tutor, describe la mentoría y define cómo se reserva."
-      back={{ href: enlaceAcademia("/academia/ofertas", verComoId), label: "Volver a ofertas" }}
+      back={{ href: enlaceAcademia("/academia/ofertas", verComoId), label: "Volver a clases" }}
     >
       <OfertaForm
         academyId={academyId}

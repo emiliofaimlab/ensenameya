@@ -32,7 +32,7 @@ type Accion = {
  */
 const ACCIONES: Record<Estado, Accion[]> = {
   draft: [
-    { label: "Publicar", to: "active", done: "Oferta publicada." },
+    { label: "Publicar", to: "active", done: "Clase publicada." },
     {
       label: "Descartar",
       to: "archived",
@@ -41,20 +41,20 @@ const ACCIONES: Record<Estado, Accion[]> = {
     },
   ],
   active: [
-    { label: "Pausar", to: "paused", done: "Oferta pausada. Las reservas hechas siguen en pie." },
+    { label: "Pausar", to: "paused", done: "Clase pausada. Las reservas hechas siguen en pie." },
     {
       label: "Archivar",
       to: "archived",
-      done: "Oferta archivada.",
+      done: "Clase archivada.",
       confirm: "¿Archivar? Es definitivo, no se reactiva.",
     },
   ],
   paused: [
-    { label: "Reanudar", to: "active", done: "Oferta reanudada." },
+    { label: "Reanudar", to: "active", done: "Clase reanudada." },
     {
       label: "Archivar",
       to: "archived",
-      done: "Oferta archivada.",
+      done: "Clase archivada.",
       confirm: "¿Archivar? Es definitivo, no se reactiva.",
     },
   ],
@@ -94,7 +94,7 @@ export function OfertaEstado({
     setBusy(false);
     if (!res?.ok) {
       const body = (await res?.json().catch(() => null)) as { error?: string } | null;
-      toast.error(body?.error ?? "No se pudo actualizar la oferta. Revisa tu conexión.");
+      toast.error(body?.error ?? "No se pudo actualizar la clase. Revisa tu conexión.");
       return;
     }
     toast.success(a.done);
@@ -128,7 +128,7 @@ export function OfertaEstado({
             <span>
               Ver como alumno
               <span className="block text-xs text-muted-foreground">
-                Disponible cuando la oferta esté activa
+                Disponible cuando la clase esté activa
               </span>
             </span>
           </DropdownMenuItem>
