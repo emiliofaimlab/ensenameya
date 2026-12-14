@@ -2440,6 +2440,80 @@ const PLANTILLAS: Record<string, (x: Ctx) => Plantilla> = {
     ],
   }),
 
+  // ── Seguimiento a tutores POR APROBAR (reunión 11-dic, `20261214120000`) ──
+  // Los pide el admin desde la cola «Por aprobar» y salen con tope diario. Los
+  // textos son BORRADOR: los aprueba Néstor. No prometen cifras (comisión,
+  // plazos de pago) que vivan en otro sitio: si cambian allí, aquí mentirían.
+  tutor_seguimiento_1: (x) => ({
+    asunto: "Bienvenido a Enséñame Ya: agenda tu sesión de bienvenida",
+    familia: "clase",
+    epigrafe: "Tu solicitud para enseñar",
+    titulo: "Nos alegra tenerte aquí",
+    preheader: "Agenda tu sesión de bienvenida y termina tu perfil para empezar a recibir alumnos.",
+    motivo: "Recibes este correo porque solicitaste enseñar en Enséñame Ya.",
+    baja: true,
+    cuerpo: [
+      parrafo(
+        "Gracias por querer enseñar con nosotros. Para aprobar tu perfil nos faltan dos cosas, y las dos se hacen en minutos.",
+      ),
+      pasos([
+        [
+          "Agenda tu sesión de bienvenida",
+          "Una charla corta para conocerte, explicarte cómo funciona la plataforma y resolver tus dudas.",
+        ],
+        [
+          "Completa tu verificación",
+          "Tu documento de identidad y lo que valide lo que sabes. Una persona lo revisa.",
+        ],
+      ]),
+      boton("Agendar mi sesión", onboarding(x)),
+      enlaceSecundario("Completar mi verificación", `${x.base}/tutor/verification`),
+    ],
+  }),
+  tutor_seguimiento_2: (x) => ({
+    asunto: "¿Te quedó alguna duda para empezar a enseñar?",
+    familia: "clase",
+    epigrafe: "Tu solicitud para enseñar",
+    titulo: "Las dudas que más nos hacen",
+    preheader: "Publicar es gratis, tú pones el precio y el horario. Te lo contamos en un minuto.",
+    motivo: "Recibes este correo porque solicitaste enseñar en Enséñame Ya.",
+    baja: true,
+    cuerpo: [
+      parrafo(
+        "Muchos tutores se quedan a mitad del registro por las mismas preguntas. Aquí van las respuestas cortas:",
+      ),
+      pasos([
+        ["¿Cuesta algo publicar?", "No. Crear tu perfil y tus mentorías es gratis."],
+        ["¿Quién pone el precio y el horario?", "Tú. Decides cuánto cobras y en qué horas das clase, y lo cambias cuando quieras."],
+        ["¿Cómo cobro?", "Desde tu panel eliges dónde recibir tu dinero: PayPal o tu cuenta de banco."],
+        ["¿Dónde son las clases?", "En línea, dentro de la plataforma. No necesitas instalar nada."],
+      ]),
+      parrafo("¿Tienes otra duda? En la sesión de bienvenida la resolvemos contigo."),
+      boton("Agendar mi sesión", onboarding(x)),
+      enlaceSecundario("Seguir con mi registro", `${x.base}/tutor/verification`),
+    ],
+  }),
+  tutor_seguimiento_3: (x) => ({
+    asunto: "Tu perfil de tutor sigue a medias",
+    familia: "alerta",
+    epigrafe: "Último aviso",
+    titulo: "Termina tu registro y empieza a enseñar",
+    preheader: "Te falta poco para que los alumnos puedan encontrarte.",
+    motivo: "Recibes este correo porque solicitaste enseñar en Enséñame Ya.",
+    baja: true,
+    cuerpo: [
+      parrafo(
+        "Tu solicitud para enseñar sigue abierta, pero todavía no podemos aprobarla: falta la sesión de bienvenida o tu verificación.",
+      ),
+      caja(
+        "Este es nuestro último recordatorio. Si ya no te interesa, no tienes que hacer nada.",
+        "alerta",
+      ),
+      boton("Agendar mi sesión", onboarding(x)),
+      enlaceSecundario("Completar mi verificación", `${x.base}/tutor/verification`),
+    ],
+  }),
+
   /**
    * NTF-03 · ⚠️ EL ASUNTO RAMIFICA IGUAL QUE EL CUERPO. Antes era uno solo
    * —«Tu solicitud para enseñar tiene respuesta»— y eso obligaba a quien había

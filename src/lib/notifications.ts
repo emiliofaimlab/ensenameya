@@ -49,6 +49,9 @@ export type Papel = "alumno" | "tutor";
 const TEXT: Record<string, string> = {
   tutor_review_result: "Tu solicitud de tutor tiene respuesta",
   identity_in_review: "Recibimos tus documentos: están en revisión",
+  tutor_seguimiento_1: "Agenda tu sesión de bienvenida para terminar tu registro",
+  tutor_seguimiento_2: "¿Dudas para empezar a enseñar? Te respondemos",
+  tutor_seguimiento_3: "Tu perfil de tutor sigue a medias",
   payment_receipt: "Tu pago se registró",
 
   // ── Recompensas y regalos (NTF-31..37) ───────────────────────────────────
@@ -379,7 +382,11 @@ export function rutaFor(
   // solo cae una fila cuyo pago ya no exista. `/pagos` son las tarjetas
   // guardadas, no un historial: esa pantalla no existe.
   if (payload?.payment_id) return "/pagos";
-  if (template === "tutor_review_result" || template === "identity_in_review") {
+  if (
+    template === "tutor_review_result" ||
+    template === "identity_in_review" ||
+    template.startsWith("tutor_seguimiento_")
+  ) {
     return "/tutor/verification";
   }
   // NTF-22 · a `/account`, que es la única pantalla del área con sesión que
@@ -448,6 +455,9 @@ const DEL_TUTOR = new Set([
   "payout_account_changed",
   "tutor_review_result",
   "identity_in_review",
+  "tutor_seguimiento_1",
+  "tutor_seguimiento_2",
+  "tutor_seguimiento_3",
   "request_new_tutor",
   "request_closed_tutor",
   "academy_day_off_accepted",

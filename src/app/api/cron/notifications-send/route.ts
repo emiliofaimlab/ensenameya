@@ -228,6 +228,16 @@ export async function GET(req: Request) {
   // el `LOCATION`/`URL` del `.ics`.
   const origen = new URL(req.url).origin;
 
+  // Reunión 11-dic · los seguimientos a tutores por aprobar entran a la cola
+  // con cuentagotas (`20261214120000`): como mucho el tope del día, para no
+  // comerse la cuota de Resend que comparte el transaccional. Si falla, se
+  // informa y se sigue: un seguimiento que no sale hoy no puede parar una
+  // confirmación de reserva.
+  const { data: goteados, error: errGoteo } = await supabase.rpc("gotear_seguimientos", {
+    p_tope: Number(process.env.SEGUIMIENTO_TOPE_DIARIO ?? 60),
+  });
+  if (errGoteo) console.error("[seguimientos:goteo]", errGoteo.code, errGoteo.message);
+
   // El correo del destinatario vive en `auth.users`. La RPC lo resuelve dentro
   // (SECURITY DEFINER) para no exponer auth ni hacer una llamada por persona, y
   // desde `20260911170000` resuelve también el huso y el contexto del mismo
@@ -303,6 +313,10 @@ export async function GET(req: Request) {
       to: n.email!,
       ...render,
       adjuntos: adjuntoIcs(n.template, n.contexto, origen),
+      // Que la respuesta del tutor le llegue a Néstor, no a un buzón sin dueño.
+      ...(n.template.startsWith("tutor_seguimiento_") && process.env.SEGUIMIENTO_REPLY_TO
+        ? { replyTo: process.env.SEGUIMIENTO_REPLY_TO }
+        : {}),
     });
 
     if (res.ok) {
@@ -327,6 +341,7 @@ export async function GET(req: Request) {
     status: "ok",
     revisadas: lote?.length ?? 0,
     enviadas,
+    seguimientosEncolados: goteados ?? 0,
     fallosPermanentes: permanentes,
     // Si esto no baja entre pasadas, el problema es del proveedor, no de la cola.
     pendientesDeReintento: reintentables,

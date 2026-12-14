@@ -132,14 +132,116 @@ export type Database = {
           },
         ]
       }
+      academy_announcements: {
+        Row: {
+          academy_id: string
+          audience: string
+          body: string
+          created_at: string
+          created_by: string | null
+          expires_on: string | null
+          id: string
+          title: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          academy_id: string
+          audience: string
+          body: string
+          created_at?: string
+          created_by?: string | null
+          expires_on?: string | null
+          id?: string
+          title: string
+          updated_at?: string
+        }
+        Update: {
+          academy_id?: string
+          audience?: string
+          body?: string
+          created_at?: string
+          created_by?: string | null
+          expires_on?: string | null
+          id?: string
+          title?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "academy_announcements_academy_id_fkey"
+            columns: ["academy_id"]
+            isOneToOne: false
+            referencedRelation: "academies"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "academy_announcements_academy_id_fkey"
+            columns: ["academy_id"]
+            isOneToOne: false
+            referencedRelation: "academies_public"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "academy_announcements_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      academy_groups: {
+        Row: {
+          academy_id: string
+          created_at: string
+          id: string
+          name: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          academy_id: string
+          created_at?: string
+          id?: string
+          name: string
+          updated_at?: string
+        }
+        Update: {
+          academy_id?: string
+          created_at?: string
+          id?: string
+          name?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "academy_groups_academy_id_fkey"
+            columns: ["academy_id"]
+            isOneToOne: false
+            referencedRelation: "academies"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "academy_groups_academy_id_fkey"
+            columns: ["academy_id"]
+            isOneToOne: false
+            referencedRelation: "academies_public"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       academy_members: {
         Row: {
           academy_id: string
           accepted_at: string | null
           created_at: string
+          display_name: string | null
           email: string
+          group_id: string | null
           id: string
           invited_at: string
+          paquete: Json | null
           profile_id: string | null
           role: string
           status: string
@@ -151,9 +253,12 @@ export type Database = {
           academy_id: string
           accepted_at?: string | null
           created_at?: string
+          display_name?: string | null
           email: string
+          group_id?: string | null
           id?: string
           invited_at?: string
+          paquete?: Json | null
           profile_id?: string | null
           role: string
           status?: string
@@ -164,9 +269,12 @@ export type Database = {
           academy_id?: string
           accepted_at?: string | null
           created_at?: string
+          display_name?: string | null
           email?: string
+          group_id?: string | null
           id?: string
           invited_at?: string
+          paquete?: Json | null
           profile_id?: string | null
           role?: string
           status?: string
@@ -186,6 +294,13 @@ export type Database = {
             columns: ["academy_id"]
             isOneToOne: false
             referencedRelation: "academies_public"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "academy_members_group_id_fkey"
+            columns: ["group_id"]
+            isOneToOne: false
+            referencedRelation: "academy_groups"
             referencedColumns: ["id"]
           },
           {
@@ -2331,6 +2446,7 @@ export type Database = {
           level: Database["public"]["Enums"]["teaching_level"] | null
           min_seats: number | null
           minimo_evaluado_at: string | null
+          mostrar_en_ficha: boolean
           outcome: string | null
           package_num_sessions: number | null
           price_amount: number
@@ -2367,6 +2483,7 @@ export type Database = {
           level?: Database["public"]["Enums"]["teaching_level"] | null
           min_seats?: number | null
           minimo_evaluado_at?: string | null
+          mostrar_en_ficha?: boolean
           outcome?: string | null
           package_num_sessions?: number | null
           price_amount: number
@@ -2402,6 +2519,7 @@ export type Database = {
           level?: Database["public"]["Enums"]["teaching_level"] | null
           min_seats?: number | null
           minimo_evaluado_at?: string | null
+          mostrar_en_ficha?: boolean
           outcome?: string | null
           package_num_sessions?: number | null
           price_amount?: number
@@ -3030,6 +3148,7 @@ export type Database = {
       }
       social_resources: {
         Row: {
+          academy_id: string | null
           audience: Database["public"]["Enums"]["social_resource_audience"]
           category: string | null
           created_at: string
@@ -3052,6 +3171,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          academy_id?: string | null
           audience?: Database["public"]["Enums"]["social_resource_audience"]
           category?: string | null
           created_at?: string
@@ -3073,6 +3193,7 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          academy_id?: string | null
           audience?: Database["public"]["Enums"]["social_resource_audience"]
           category?: string | null
           created_at?: string
@@ -3094,6 +3215,20 @@ export type Database = {
           updated_at?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "social_resources_academy_id_fkey"
+            columns: ["academy_id"]
+            isOneToOne: false
+            referencedRelation: "academies"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "social_resources_academy_id_fkey"
+            columns: ["academy_id"]
+            isOneToOne: false
+            referencedRelation: "academies_public"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "social_resources_created_by_fkey"
             columns: ["created_by"]
@@ -3689,6 +3824,43 @@ export type Database = {
           },
         ]
       }
+      tutor_seguimientos: {
+        Row: {
+          encolado_at: string | null
+          paso: number
+          solicitado_at: string
+          tutor_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          encolado_at?: string | null
+          paso: number
+          solicitado_at?: string
+          tutor_id: string
+        }
+        Update: {
+          encolado_at?: string | null
+          paso?: number
+          solicitado_at?: string
+          tutor_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "tutor_seguimientos_tutor_id_fkey"
+            columns: ["tutor_id"]
+            isOneToOne: false
+            referencedRelation: "tutor_profiles"
+            referencedColumns: ["profile_id"]
+          },
+          {
+            foreignKeyName: "tutor_seguimientos_tutor_id_fkey"
+            columns: ["tutor_id"]
+            isOneToOne: false
+            referencedRelation: "tutors_public"
+            referencedColumns: ["profile_id"]
+          },
+        ]
+      }
       tutor_tiers: {
         Row: {
           created_at: string
@@ -4134,6 +4306,18 @@ export type Database = {
         Args: { p_academy: string; p_tutor: string }
         Returns: number
       }
+      academia_borrar_anuncio: {
+        Args: { p_academy: string; p_id: string }
+        Returns: undefined
+      }
+      academia_borrar_grupo: {
+        Args: { p_academy: string; p_id: string }
+        Returns: undefined
+      }
+      academia_borrar_recurso: {
+        Args: { p_academy: string; p_id: string }
+        Returns: undefined
+      }
       academia_cancelar_reserva: {
         Args: { p_academy: string; p_booking: string; p_motivo?: string }
         Returns: Json
@@ -4155,6 +4339,10 @@ export type Database = {
           tutor_name: string
           ultimo_mensaje: string
         }[]
+      }
+      academia_editar_alumnos: {
+        Args: { p_academy: string; p_datos: Json; p_members: string[] }
+        Returns: number
       }
       academia_editar_asignacion: {
         Args: { p_academy: string; p_booking: string; p_datos: Json }
@@ -4200,12 +4388,28 @@ export type Database = {
           website: string
         }[]
       }
+      academia_guardar_anuncio: {
+        Args: { p_academy: string; p_datos: Json; p_id: string }
+        Returns: string
+      }
+      academia_guardar_grupo: {
+        Args: { p_academy: string; p_id: string; p_nombre: string }
+        Returns: string
+      }
       academia_guardar_horario: {
         Args: { p_academy: string; p_cambios: Json; p_tutor: string }
         Returns: Json
       }
       academia_guardar_oferta: {
         Args: { p_academy: string; p_datos: Json; p_product?: string }
+        Returns: string
+      }
+      academia_guardar_paquete_tutor: {
+        Args: { p_academy: string; p_datos: Json; p_email: string }
+        Returns: undefined
+      }
+      academia_guardar_recurso: {
+        Args: { p_academy: string; p_datos: Json }
         Returns: string
       }
       academia_horarios: {
@@ -4239,6 +4443,10 @@ export type Database = {
           sender_id: string
           sender_name: string
         }[]
+      }
+      academia_mostrar_en_ficha: {
+        Args: { p_academy: string; p_product: string; p_valor: boolean }
+        Returns: undefined
       }
       academia_oferta: {
         Args: { p_academy: string; p_product: string }
@@ -4297,6 +4505,10 @@ export type Database = {
       academia_reasignar_reserva: {
         Args: { p_academy: string; p_booking: string; p_tutor_nuevo: string }
         Returns: Json
+      }
+      academia_reportar_conversacion: {
+        Args: { p_academy: string; p_conversation: string; p_reason: string }
+        Returns: string
       }
       academia_reserva_sesiones: {
         Args: { p_academy: string; p_booking: string }
@@ -4512,6 +4724,10 @@ export type Database = {
         Args: { p_activo: boolean; p_tutor: string }
         Returns: boolean
       }
+      admin_pedir_seguimiento: {
+        Args: { p_paso: number; p_tutores: string[] }
+        Returns: number
+      }
       admin_report_thread: {
         Args: { p_limit?: number; p_report_id: string }
         Returns: {
@@ -4542,6 +4758,10 @@ export type Database = {
       aplicar_credito: {
         Args: { p_booking_id: string; p_credit_id: string }
         Returns: Json
+      }
+      aplicar_ficha_tutor: {
+        Args: { p_academy: string; p_datos: Json; p_tutor: string }
+        Returns: undefined
       }
       asignacion_conflictos: {
         Args: {
@@ -4843,6 +5063,18 @@ export type Database = {
       }
       es_admin_de_academia: { Args: { p_academy: string }; Returns: boolean }
       es_alumno_de_academia: { Args: { p_academy: string }; Returns: boolean }
+      exclusivas_de_academia: {
+        Args: { p_academy: string }
+        Returns: {
+          currency: string
+          id: string
+          price_amount: number
+          pricing_model: string
+          session_duration_min: number
+          title: string
+          tutor_name: string
+        }[]
+      }
       expire_stale_bookings: {
         Args: { p_acceptance_cutoff?: string; p_payment_cutoff?: string }
         Returns: Json
@@ -4901,6 +5133,7 @@ export type Database = {
           user_id: string
         }[]
       }
+      gotear_seguimientos: { Args: { p_tope: number }; Returns: number }
       grabacion_de_fecha: {
         Args: { p_group_class: string }
         Returns: {

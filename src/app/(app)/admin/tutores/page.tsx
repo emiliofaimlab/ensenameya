@@ -12,6 +12,9 @@ import { AdminShell } from "@/components/layout/admin-shell";
 import { Button } from "@/components/ui/button";
 import type { Database } from "@/lib/database.types";
 
+import { pedirSeguimiento } from "./actions";
+import { SeleccionarTodos } from "./seleccionar-todos";
+
 export const metadata = { title: "Tutores · Enséñame Ya" };
 
 type Approval = Database["public"]["Enums"]["tutor_approval_status"];
@@ -44,10 +47,10 @@ const fmtDate = (iso: string) =>
 export default async function AdminTutoresPage({
   searchParams,
 }: {
-  searchParams: Promise<{ f?: string }>;
+  searchParams: Promise<{ f?: string; seguimiento?: string }>;
 }) {
   await requireRole("admin");
-  const { f } = await searchParams;
+  const { f, seguimiento } = await searchParams;
   const filter = FILTERS.find((x) => x.id === f) ?? FILTERS[0];
 
   const supabase = await createClient();
@@ -86,6 +89,24 @@ export default async function AdminTutoresPage({
     list.push(r.categories.name);
     catsByTutor.set(r.tutor_id, list);
   }
+  // Reunión 11-dic · qué correos de seguimiento lleva cada tutor por aprobar.
+  // Regla 10: el fallo se ve, no se convierte en «ninguno enviado».
+  const porAprobar = filter.id === "por-aprobar";
+  const seguimientos = new Map<string, { paso: number; encolado_at: string | null }[]>();
+  if (porAprobar) {
+    const { data: segs, error: errSegs } = await supabase
+      .from("tutor_seguimientos")
+      .select("tutor_id, paso, encolado_at")
+      .order("paso");
+    if (errSegs) throw new Error(`No se pudieron leer los seguimientos: ${errSegs.message}`);
+    for (const s of segs ?? []) {
+      const list = seguimientos.get(s.tutor_id) ?? [];
+      list.push(s);
+      seguimientos.set(s.tutor_id, list);
+    }
+  }
+  const aviso = avisoSeguimiento(seguimiento);
+
   const counts = Object.fromEntries(
     FILTERS.map((x) => [
       x.id,
@@ -160,6 +181,32 @@ export default async function AdminTutoresPage({
           </p>
         </PanelCard>
       ) : (
+        <form action={pedirSeguimiento}>
+        {porAprobar ? (
+          <PanelCard className="mb-3 flex flex-wrap items-center gap-3">
+            <SeleccionarTodos />
+            <span className="text-[13px] text-[#6b6b6b]">Enviar a los marcados:</span>
+            {SEGUIMIENTOS.map((s) => (
+              <Button
+                key={s.paso}
+                type="submit"
+                name="paso"
+                value={s.paso}
+                variant="outline"
+                className="h-9 rounded-[8px] px-3.5 text-[13px] text-[#595959]"
+              >
+                {s.paso} · {s.nombre}
+              </Button>
+            ))}
+            <p className="w-full text-xs text-[#6b6b6b]">
+              Salen poco a poco, como mucho unos 60 al día, para no agotar el
+              cupo de correo de la plataforma. A quien ya lo tiene pedido no se le repite.
+            </p>
+            {aviso ? (
+              <p className="w-full text-[13px] font-medium text-[#19191f]">{aviso}</p>
+            ) : null}
+          </PanelCard>
+        ) : null}
         <PanelCard className="py-2">
           <ul className="divide-y divide-[#e0e0e0]">
             {visible.map((t) => {
@@ -170,7 +217,17 @@ export default async function AdminTutoresPage({
                   key={t.profile_id}
                   className="flex flex-wrap items-center justify-between gap-3 py-4"
                 >
-                  <div className="min-w-0 sm:w-72">
+                  <div className="flex min-w-0 items-start gap-3 sm:w-72">
+                  {porAprobar ? (
+                    <input
+                      type="checkbox"
+                      name="tutor"
+                      value={t.profile_id}
+                      aria-label={`Marcar a ${t.profiles?.full_name ?? "este tutor"}`}
+                      className="mt-1 size-4 accent-brand"
+                    />
+                  ) : null}
+                  <div className="min-w-0">
                     <p className="truncate text-[13.5px] font-semibold text-[#19191f]">
                       {t.profiles?.full_name ?? "Tutor sin nombre"}
                     </p>
@@ -183,6 +240,20 @@ export default async function AdminTutoresPage({
                         {t.academy.name} · solo identidad
                       </p>
                     ) : null}
+                    {porAprobar && seguimientos.has(t.profile_id) ? (
+                      <p className="mt-1 text-xs text-[#6b6b6b]">
+                        Correos:{" "}
+                        {seguimientos
+                          .get(t.profile_id)!
+                          .map((s) =>
+                            s.encolado_at
+                              ? `${s.paso} enviado ${fmtDate(s.encolado_at)}`
+                              : `${s.paso} en cola`,
+                          )
+                          .join(" · ")}
+                      </p>
+                    ) : null}
+                  </div>
                   </div>
                   <div>
                     <p className="text-[11.5px] text-[#6b6b6b]">Solicitud</p>
@@ -207,7 +278,24 @@ export default async function AdminTutoresPage({
             })}
           </ul>
         </PanelCard>
+        </form>
       )}
     </AdminShell>
   );
+}
+
+const SEGUIMIENTOS = [
+  { paso: 1, nombre: "Bienvenida" },
+  { paso: 2, nombre: "Dudas frecuentes" },
+  { paso: 3, nombre: "Último aviso" },
+] as const;
+
+/** `?seguimiento=<paso>-<nuevos>-<marcados>` lo pone `pedirSeguimiento`. */
+function avisoSeguimiento(q: string | undefined): string | null {
+  if (q === "vacio") return "Marca al menos un tutor.";
+  const [paso, nuevos, marcados] = (q ?? "").split("-").map(Number);
+  if (!paso || Number.isNaN(nuevos) || Number.isNaN(marcados)) return null;
+  const nombre = SEGUIMIENTOS.find((s) => s.paso === paso)?.nombre ?? `Correo ${paso}`;
+  const repetidos = marcados - nuevos;
+  return `«${nombre}» pedido para ${nuevos} tutor(es).${repetidos > 0 ? ` ${repetidos} ya lo tenían o ya no están por aprobar.` : ""}`;
 }
