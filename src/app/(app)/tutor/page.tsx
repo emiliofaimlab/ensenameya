@@ -17,6 +17,7 @@ import {
 import { roomOpen } from "@/lib/room-window";
 import { zonaLegible } from "@/lib/zona-legible";
 import { cn } from "@/lib/utils";
+import { AnunciosDeAcademia } from "@/components/academia/anuncios-de-academia";
 import { studentsOfTutor } from "./students";
 import { ChatDeReservaButton } from "./chat-button";
 import { StudentLink } from "./student-link";
@@ -423,6 +424,13 @@ export default async function TutorHomePage() {
       <Suspense fallback={null}>
         <InvitacionesAcademia />
       </Suspense>
+
+      {/* Reunión 11-dic · los anuncios de su academia para tutores. */}
+      {academia && !academia.dado_de_baja ? (
+        <Suspense fallback={null}>
+          <AnunciosDeAcademia academyIds={[academia.academy_id]} para="tutors" />
+        </Suspense>
+      ) : null}
 
       {/* §1.2 · Un solo aviso de cuenta, y solo si hay algo que avisar.
           L3 · al dado de baja de una academia no: su suspensión ya la cuenta

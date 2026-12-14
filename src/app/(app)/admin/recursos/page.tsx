@@ -26,6 +26,8 @@ export default async function AdminRecursosPage() {
         "id, title, description, category, kind, file_path, file_name, mime_type, size_bytes, external_url, audience, tier_ids, tutor_ids, is_published, sort_order, created_at",
       )
       .is("deleted_at", null)
+      // Reunión 11-dic · los de una academia los gestiona ella (`/academia/recursos`).
+      .is("academy_id", null)
       .order("sort_order", { ascending: true })
       .order("created_at", { ascending: false }),
     supabase.from("tutor_tiers").select("id, name").order("split_pct"),

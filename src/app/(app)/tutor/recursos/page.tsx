@@ -29,7 +29,7 @@ export default async function TutorRecursosPage() {
 
   const { data, error } = await supabase
     .from("social_resources")
-    .select("id, title, description, category, kind, file_path, file_name, mime_type, size_bytes, external_url")
+    .select("id, title, description, category, kind, file_path, file_name, mime_type, size_bytes, external_url, academy_id")
     .eq("is_published", true)
     .is("deleted_at", null)
     .order("sort_order", { ascending: true })
@@ -93,9 +93,10 @@ export default async function TutorRecursosPage() {
                   </div>
 
                   <div className="flex flex-1 flex-col gap-1">
-                    {r.category ? (
+                    {r.category || r.academy_id ? (
                       <span className="w-fit rounded-full bg-[#fff0e5] px-2 py-0.5 text-[11px] font-semibold text-[#c2410c]">
-                        {r.category}
+                        {/* Reunión 11-dic · los que sube su academia. */}
+                        {r.academy_id ? `De tu academia${r.category ? ` · ${r.category}` : ""}` : r.category}
                       </span>
                     ) : null}
                     <h2 className="text-[15px] font-bold text-[#19191f]">{r.title}</h2>

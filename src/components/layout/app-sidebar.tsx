@@ -28,6 +28,7 @@ import {
   LogOutIcon,
   MailIcon,
   MessageSquareIcon,
+  LinkIcon,
   MegaphoneIcon,
   NewspaperIcon,
   PercentIcon,
@@ -399,6 +400,8 @@ export const ACADEMIA_ITEMS: Item[] = [
   { href: "/academia/horarios", label: "Horarios", icon: CalendarPlusIcon },
   { href: "/academia/reservas", label: "Reservas", icon: TicketIcon },
   { href: "/academia/chat", label: "Chat", icon: MessageSquareIcon },
+  { href: "/academia/anuncios", label: "Anuncios", icon: MegaphoneIcon },
+  { href: "/academia/recursos", label: "Recursos", icon: LinkIcon },
   { href: "/academia/ingresos", label: "Ingresos", icon: WalletIcon },
   { href: "/academia/estadisticas", label: "Estadísticas", icon: BarChart3Icon },
 ];
@@ -478,15 +481,15 @@ const OCULTOS_TUTOR_DE_ACADEMIA = new Set([
   "/clasificados",
 ]);
 
-function sinLoDelIndependiente(items: Item[]): Item[] {
-  return items
-    .filter((i) => !OCULTOS_TUTOR_DE_ACADEMIA.has(i.href))
 /** Lote 1 · lenguaje escolar para el tutor de academia (el independiente no cambia). */
 const RENOMBRES_TUTOR_DE_ACADEMIA: Record<string, string> = {
   "/tutor/availability": "Horario",
   "/tutor/reservas": "Mis clases",
 };
 
+function sinLoDelIndependiente(items: Item[]): Item[] {
+  return items
+    .filter((i) => !OCULTOS_TUTOR_DE_ACADEMIA.has(i.href))
     .map((i) => ({
       ...i,
       label: RENOMBRES_TUTOR_DE_ACADEMIA[i.href] ?? i.label,

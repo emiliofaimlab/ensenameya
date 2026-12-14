@@ -4,6 +4,7 @@ import { requireAcademiaPropia } from "@/lib/auth/academia";
 import { getUserTimezone } from "@/lib/auth/server";
 import { createClient } from "@/lib/supabase/server";
 import { cn } from "@/lib/utils";
+import { ReportConversation } from "@/components/chat/report-conversation";
 import { enlaceAcademia } from "@/components/academia/enlaces";
 import { AcademiaShell } from "@/components/layout/academia-shell";
 import {
@@ -45,13 +46,22 @@ export default async function AcademiaChatHiloPage({
   const { academyId, verComoId } = await requireAcademiaPropia(a);
   const supabase = await createClient();
 
-  const [mensajesRes, hilosRes, tz] = await Promise.all([
+  const [mensajesRes, hilosRes, tz, reportesRes] = await Promise.all([
     supabase.rpc("academia_mensajes", { p_academy: academyId, p_conversation: id }),
     // La cabecera (tutor, alumno, estado) sale de la lista: no hay RPC de «un
     // hilo». Misma decisión que la ficha de un reporte del admin.
     supabase.rpc("academia_conversaciones", { p_academy: academyId }),
     getUserTimezone(),
+    // Reunión 11-dic · los reportes de este hilo (los de la academia y los de
+    // sus participantes): `conversation_reports_select_academia`.
+    supabase
+      .from("conversation_reports")
+      .select("id, reason, created_at, handled_at")
+      .eq("conversation_id", id)
+      .order("created_at", { ascending: false }),
   ]);
+  if (reportesRes.error) throw reportesRes.error;
+  const reportes = reportesRes.data ?? [];
 
   // 42501 = «no existe» o «no es de un tutor tuyo» (mismo mensaje a propósito).
   // `22P02` = el id de la URL no es un uuid. Los dos son un 404, no un fallo.
@@ -97,7 +107,20 @@ export default async function AcademiaChatHiloPage({
           {hilo?.blocked_at ? <StatusPill tone="red">Bloqueada</StatusPill> : null}
           {grupal ? <StatusPill tone="blue">Grupal</StatusPill> : null}
           <PanelCardTitle>La conversación</PanelCardTitle>
+          <span className="ml-auto text-[13px] text-[#6b6b6b]">
+            <ReportConversation conversationId={id} academyId={academyId} grupal={grupal} />
+          </span>
         </div>
+        {reportes.length > 0 ? (
+          <ul className="mt-3 flex flex-col gap-1.5 rounded-[8px] border border-[#f0d9b5] bg-[#fffaf2] p-3 text-[12.5px] text-[#404040]">
+            {reportes.map((r) => (
+              <li key={r.id}>
+                <span className="font-semibold">{r.handled_at ? "Revisado" : "Reportado"}</span>{" "}
+                el {fecha(r.created_at)}: {r.reason}
+              </li>
+            ))}
+          </ul>
+        ) : null}
         <p className="mt-1 text-xs text-[#6b6b6b]">
           {mensajes.length === 500 ? "Últimos 500" : mensajes.length}{" "}
           {mensajes.length === 1 ? "mensaje" : "mensajes"}, en orden. Los

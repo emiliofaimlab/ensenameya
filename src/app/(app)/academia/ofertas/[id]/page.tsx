@@ -6,6 +6,8 @@ import { enlaceAcademia } from "@/components/academia/enlaces";
 import { AcademiaShell } from "@/components/layout/academia-shell";
 import { PanelCard } from "@/components/layout/panel-shell";
 import type { Database } from "@/lib/database.types";
+import { Button } from "@/components/ui/button";
+import { mostrarEnFicha } from "../../acciones-portal";
 import { OfertaForm, type OfertaInicial } from "../oferta-form";
 
 /** Título FIJO, sin el nombre de la oferta (como `tutor/products/[id]/edit`). */
@@ -35,11 +37,14 @@ export default async function AcademiaEditarOfertaPage({
   if (!UUID.test(id)) notFound();
   const supabase = await createClient();
 
-  const [oferta, lista, cats] = await Promise.all([
+  const [oferta, lista, cats, ficha] = await Promise.all([
     supabase.rpc("academia_oferta", { p_academy: academyId, p_product: id }),
     supabase.rpc("academia_tutores", { p_academy: academyId }),
     supabase.from("categories").select("id, name").eq("is_active", true).order("sort_order"),
+    // Reunión 11-dic · `academia_oferta` no la trae (jsonb con claves fijas).
+    supabase.from("products").select("mostrar_en_ficha").eq("id", id).maybeSingle(),
   ]);
+  if (ficha.error) throw ficha.error;
   if (oferta.error) {
     if (oferta.error.code === "42501") notFound();
     throw oferta.error;
@@ -107,6 +112,32 @@ export default async function AcademiaEditarOfertaPage({
         conComision={academia.commission_pct !== null}
         inicial={inicial}
       />
+
+      {/* Reunión 11-dic · una privada puede ENSEÑARSE en la ficha pública
+          (sin reservar, con «¿Cómo me uno?»). Apagado por defecto. */}
+      {inicial.visibility === "private" ? (
+        <PanelCard>
+          <form action={mostrarEnFicha} className="flex flex-wrap items-center gap-3">
+            <input type="hidden" name="academyId" value={academyId} />
+            <input type="hidden" name="productId" value={inicial.id} />
+            <label className="flex flex-1 items-start gap-2.5 text-[13px] text-[#404040]">
+              <input
+                type="checkbox"
+                name="mostrar"
+                defaultChecked={Boolean(ficha.data?.mostrar_en_ficha)}
+                className="mt-0.5 size-4 accent-brand"
+              />
+              <span>
+                <span className="font-semibold text-[#19191f]">Mostrarla en la ficha pública de la academia</span>
+                <br />
+                Quien no es de tu lista la ve como «exclusiva para alumnos», sin
+                poder reservarla, con cómo unirse a tu academia.
+              </span>
+            </label>
+            <Button type="submit" variant="outline" className="h-9">Guardar</Button>
+          </form>
+        </PanelCard>
+      ) : null}
     </AcademiaShell>
   );
 }

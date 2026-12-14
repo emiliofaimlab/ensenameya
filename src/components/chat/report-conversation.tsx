@@ -50,8 +50,15 @@ export function ReportConversation({
   conversationId,
   trigger,
   grupal = false,
+  academyId,
 }: {
   conversationId: string;
+  /**
+   * Reunión 11-dic · reporta la ACADEMIA desde su chat de solo lectura: no es
+   * participante, así que va por `academia_reportar_conversacion` (puerta de
+   * la academia) en vez de `report_conversation`. Cae en la misma bandeja.
+   */
+  academyId?: string;
   /**
    * Lote 3 (M7) · el chat de una clase grupal. Solo cambia el texto: en un
    * grupo no hay «la otra persona», hay hasta once, y el reporte tiene que
@@ -88,10 +95,16 @@ export function ReportConversation({
     const texto = motivo.trim();
     if (!texto) return;
     setBusy(true);
-    const { error } = await asRpc(createClient()).rpc("report_conversation", {
-      p_conversation_id: conversationId,
-      p_reason: texto,
-    });
+    const { error } = academyId
+      ? await createClient().rpc("academia_reportar_conversacion", {
+          p_academy: academyId,
+          p_conversation: conversationId,
+          p_reason: texto,
+        })
+      : await asRpc(createClient()).rpc("report_conversation", {
+          p_conversation_id: conversationId,
+          p_reason: texto,
+        });
     setBusy(false);
     if (error) {
       toast.error(error.message || "No se pudo enviar el reporte.");

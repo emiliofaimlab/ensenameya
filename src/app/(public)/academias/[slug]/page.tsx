@@ -38,6 +38,10 @@ import {
 import { hrefPoliticas, tienePoliticas } from "../politicas";
 import { initialsFrom, storageUrl } from "@/lib/catalog/format";
 import { TextoLargo } from "@/components/ui/texto-largo";
+import { createClient } from "@/lib/supabase/server";
+import type { Database } from "@/lib/database.types";
+
+type Exclusiva = Database["public"]["Functions"]["exclusivas_de_academia"]["Returns"][number];
 
 export async function generateMetadata({
   params,
@@ -148,12 +152,22 @@ export default async function AcademyPage({
       },
     ]),
   );
-  const { ofertas: privadasLeidas, error: errorPrivadas }: {
-    ofertas: OfertaPrivada[];
-    error: { message: string } | null;
-  } = esAlumno
-    ? await ofertasPrivadas([academy.id], tutoresPorId)
-    : { ofertas: [], error: null };
+  // Reunión 11-dic · a quien NO es de la lista, las privadas que la academia
+  // decidió enseñar (`mostrar_en_ficha`), sin reservar. Misma tanda.
+  const [{ ofertas: privadasLeidas, error: errorPrivadas }, exclusivasRes]: [
+    { ofertas: OfertaPrivada[]; error: { message: string } | null },
+    { data: Exclusiva[] | null; error: { message: string } | null },
+  ] = await Promise.all([
+    esAlumno
+      ? ofertasPrivadas([academy.id], tutoresPorId)
+      : Promise.resolve({ ofertas: [], error: null }),
+    esAlumno
+      ? Promise.resolve({ data: [], error: null })
+      : createClient().then((sb) => sb.rpc("exclusivas_de_academia", { p_academy: academy.id })),
+  ]);
+  // Una sección opcional que no carga no tumba la ficha pública.
+  if (exclusivasRes.error) console.error("[academias/slug] exclusivas:", exclusivasRes.error.message);
+  const exclusivas = exclusivasRes.data ?? [];
 
   // §6 · la lista pública filtra `visibility = 'public'` EXPLÍCITAMENTE:
   // `getAcademyDetail` no lo filtra a propósito y le llegan las privadas que
@@ -464,6 +478,46 @@ export default async function AcademyPage({
                 ))}
               </div>
             )}
+          </Section>
+        ) : null}
+
+        {exclusivas.length > 0 ? (
+          <Section id="exclusivas" className="scroll-mt-20 border-t border-[#ebebeb]">
+            <h2 className="inline-flex items-center gap-2 text-[20px] font-bold text-[#212121]">
+              <LockIcon className="size-4 text-(--marca)" />
+              Exclusivas para alumnos de {academy.name}
+            </h2>
+            <ul className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {exclusivas.map((x) => (
+                <li key={x.id} className="rounded-[12px] border border-[#ebebeb] p-4">
+                  <p className="text-[15px] font-semibold text-[#212121]">{x.title}</p>
+                  <p className="mt-1 text-[13.5px] text-[#666666]">
+                    Con {x.tutor_name} · sesiones de {x.session_duration_min} min
+                  </p>
+                </li>
+              ))}
+            </ul>
+            <div className="mt-5 rounded-[12px] bg-[#f7f7f7] p-4 text-[14px] text-[#525252]">
+              <p className="font-semibold text-[#212121]">¿Cómo me uno?</p>
+              <p className="mt-1">
+                Estas clases son solo para su lista de alumnos. Pídele a {academy.name} que
+                te agregue con el correo de tu cuenta de Enséñame Ya: en cuanto lo haga,
+                las verás aquí y podrás reservarlas.
+                {academy.website ? (
+                  <>
+                    {" "}
+                    <a
+                      href={academy.website}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="font-semibold text-(--marca) underline underline-offset-2"
+                    >
+                      Contactar a la academia
+                    </a>
+                  </>
+                ) : null}
+              </p>
+            </div>
           </Section>
         ) : null}
 

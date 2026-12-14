@@ -14,6 +14,7 @@ import {
 } from "@/components/layout/panel-shell";
 import { Button } from "@/components/ui/button";
 import { hrefPoliticas, tienePoliticas } from "@/app/(public)/academias/politicas";
+import { AnunciosDeAcademia } from "@/components/academia/anuncios-de-academia";
 import { misAcademias, ofertasPrivadas, type OfertaPrivada } from "./datos";
 
 export const metadata = { title: "Mis academias · Enséñame Ya" };
@@ -79,6 +80,10 @@ export default async function MisAcademiasPage({
           pinta nada si no hay ninguna. */}
       <Suspense fallback={null}>
         <InvitacionesAcademia />
+      </Suspense>
+
+      <Suspense fallback={null}>
+        <AnunciosDeAcademia academyIds={academias.map((x) => x.id)} para="students" />
       </Suspense>
 
       {error ? (
