@@ -1,7 +1,7 @@
 -- ============================================================================
 -- Reunión 16-dic · «cédula» en el formulario bancario.
 --
--- Los 47 países que solo ofrecían TAX/PASS (todos de Wise por iban/aba/swift…)
+-- Los 45 países que solo ofrecían TAX/PASS (todos de Wise por iban/aba/swift…)
 -- pasan a ofrecer también CI (cédula de identidad). Emilio: «si estás en una
 -- cuenta de Panamá y eres panameño, te va a pedir es tu cédula».
 --
