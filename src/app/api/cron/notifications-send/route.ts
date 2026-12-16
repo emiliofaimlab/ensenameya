@@ -317,6 +317,11 @@ export async function GET(req: Request) {
       ...(n.template.startsWith("tutor_seguimiento_") && process.env.SEGUIMIENTO_REPLY_TO
         ? { replyTo: process.env.SEGUIMIENTO_REPLY_TO }
         : {}),
+      // Y que salga firmado por él (ej. «Néstor de Enséñame Ya <nestor@ensenameya.com>»).
+      // Solo estos tres: el resto sigue con `EMAIL_FROM`.
+      ...(n.template.startsWith("tutor_seguimiento_") && process.env.SEGUIMIENTO_FROM
+        ? { from: process.env.SEGUIMIENTO_FROM }
+        : {}),
     });
 
     if (res.ok) {

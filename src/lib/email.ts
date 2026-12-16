@@ -144,6 +144,8 @@ export async function sendEmail(opts: {
    * y que por eso no tienen el `idempotency_key` de `notifications`. Máx. 256.
    */
   idempotencyKey?: string;
+  /** Remitente propio de UN correo; sin él, `EMAIL_FROM`. Hoy: los seguimientos a tutores por aprobar. */
+  from?: string;
 }): Promise<EmailResult> {
   const key = process.env.RESEND_API_KEY;
   if (!key) return { ok: false, retriable: true, error: "RESEND_API_KEY no configurada" };
@@ -158,7 +160,7 @@ export async function sendEmail(opts: {
         ...(opts.idempotencyKey ? { "Idempotency-Key": opts.idempotencyKey.slice(0, 256) } : {}),
       },
       body: JSON.stringify({
-        from: from(),
+        from: opts.from ?? from(),
         to: [opts.to],
         subject: opts.subject,
         html: opts.html,
