@@ -129,6 +129,30 @@ const PIDEN_ESTADO = new Set(["aba", "australian"]);
  * lo que garantiza que lo que valida el navegador es exactamente lo que valida
  * el servidor.
  */
+/**
+ * Reunión 16-dic · el código (`TAX`, `PASS`…) lo valida la BD y algunos viajan
+ * a Wise/dLocal, así que NO cambia: solo lo que lee la persona. Un código sin
+ * entrada aquí se pinta tal cual.
+ */
+const TIPO_DOCUMENTO: Record<string, string> = {
+  PASS: "Pasaporte",
+  TAX: "Número de identificación fiscal (ej. SSN o ITIN en EE. UU., RFC en México, RUT en Chile)",
+  CI: "Cédula de identidad",
+  CC: "Cédula de ciudadanía",
+  CE: "Cédula de extranjería",
+  DNI: "DNI (Documento Nacional de Identidad)",
+  DE: "Documento extranjero",
+  DIMEX: "DIMEX (documento de residente)",
+  RUC: "RUC (Registro Único de Contribuyentes)",
+  RUT: "RUT (Rol Único Tributario)",
+  CPF: "CPF (Cadastro de Pessoas Físicas)",
+  CNPJ: "CNPJ (registro de empresa)",
+  CUIT: "CUIT (Clave Única de Identificación Tributaria)",
+  CUIL: "CUIL (Código Único de Identificación Laboral)",
+  CURP: "CURP (Clave Única de Registro de Población)",
+  RFC: "RFC (Registro Federal de Contribuyentes)",
+};
+
 export function PayoutAccountForm({
   regla,
   ipDelTutor,
@@ -554,7 +578,7 @@ export function PayoutAccountForm({
         </label>
 
         <label className="block">
-          <span className="text-xs text-[#6b6b6b]">Tipo de documento</span>
+          <span className="text-xs text-[#6b6b6b]">Documento de identidad del titular</span>
           <select
             className={`mt-1 ${CAMPO}`}
             value={v.tipoDocumento}
@@ -564,7 +588,7 @@ export function PayoutAccountForm({
             <option value="">Elige…</option>
             {tiposDocumento.map((t) => (
               <option key={t} value={t}>
-                {t}
+                {TIPO_DOCUMENTO[t] ?? t}
               </option>
             ))}
           </select>
