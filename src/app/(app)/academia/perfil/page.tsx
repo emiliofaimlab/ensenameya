@@ -170,6 +170,29 @@ export default async function AcademiaPerfilPage({
           />
         </div>
       </PanelCard>
+
+      {/* Reunión 16-dic: Néstor buscó «dónde pongo la cuenta del banco» aquí.
+          El formulario vive en Ingresos (es el mismo del tutor); esto lleva.
+          Solo para el administrador: quien mira «como» no puede registrarla. */}
+      {verComoId ? null : (
+        <PanelCard className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <PanelCardTitle className="text-base font-semibold">
+              Cuenta de cobro
+            </PanelCardTitle>
+            <p className="mt-0.5 text-[12.5px] text-[#6b6b6b]">
+              La cuenta de la academia (banco o PayPal) donde te pagamos las clases públicas.
+            </p>
+          </div>
+          <Button
+            asChild
+            variant="outline"
+            className="h-[45px] rounded-[8px] px-4 text-[13.5px] text-[#4d4d4d]"
+          >
+            <Link href="/academia/ingresos#mis-cuentas">Configurar cuenta de cobro</Link>
+          </Button>
+        </PanelCard>
+      )}
     </AcademiaShell>
   );
 }
