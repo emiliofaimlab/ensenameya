@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { ChevronDownIcon, FileTextIcon } from "lucide-react";
 
 import { requireRole } from "@/lib/auth/server";
 import { createClient } from "@/lib/supabase/server";
@@ -47,10 +48,10 @@ const fmtDate = (iso: string) =>
 export default async function AdminTutoresPage({
   searchParams,
 }: {
-  searchParams: Promise<{ f?: string; seguimiento?: string }>;
+  searchParams: Promise<{ f?: string; seguimiento?: string; docs?: string }>;
 }) {
   await requireRole("admin");
-  const { f, seguimiento } = await searchParams;
+  const { f, seguimiento, docs } = await searchParams;
   const filter = FILTERS.find((x) => x.id === f) ?? FILTERS[0];
 
   const supabase = await createClient();
@@ -107,15 +108,40 @@ export default async function AdminTutoresPage({
   }
   const aviso = avisoSeguimiento(seguimiento);
 
+  // Reunión 16-dic (Néstor): de un vistazo, quién subió documentos. Una lectura
+  // de toda la tabla (el admin la ve por RLS): con ~250 tutores el `.in()` de
+  // ids ya roza el largo de URL. Regla 10: un fallo revienta, no pinta «gris».
+  const docsPorTutor = new Map<string, EstadoDocs>();
+  if (porAprobar) {
+    const { data: docRows, error: errDocs } = await supabase
+      .from("verification_documents")
+      .select("tutor_id, status");
+    if (errDocs) throw new Error(`No se pudieron leer los documentos: ${errDocs.message}`);
+    for (const d of docRows ?? []) {
+      const antes = docsPorTutor.get(d.tutor_id);
+      if (d.status === "pending") docsPorTutor.set(d.tutor_id, "pendientes");
+      else if (d.status === "approved" && antes !== "pendientes")
+        docsPorTutor.set(d.tutor_id, "aprobados");
+    }
+  }
+  const estadoDocs = (id: string): EstadoDocs => docsPorTutor.get(id) ?? "sin";
+  const filtroDocs = DOCS.find((d) => d.id === docs)?.id ?? null;
+
   const counts = Object.fromEntries(
     FILTERS.map((x) => [
       x.id,
       tutors.filter((t) => x.statuses.includes(t.approval_status)).length,
     ]),
   );
-  const visible = tutors.filter((t) =>
+  const enFiltro = tutors.filter((t) =>
     filter.statuses.includes(t.approval_status),
   );
+  const visible =
+    porAprobar && filtroDocs
+      ? enFiltro.filter((t) => estadoDocs(t.profile_id) === filtroDocs)
+      : enFiltro;
+  const docsCount = (id: EstadoDocs) =>
+    enFiltro.filter((t) => estadoDocs(t.profile_id) === id).length;
 
   return (
     <AdminShell
@@ -174,6 +200,30 @@ export default async function AdminTutoresPage({
         })}
       </div>
 
+      {porAprobar ? (
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <span className="text-[13px] text-[#6b6b6b]">Documentos:</span>
+          {[{ id: null, label: "Todos" } as const, ...DOCS].map((d) => {
+            const on = d.id === filtroDocs;
+            return (
+              <Link
+                key={d.id ?? "todos"}
+                href={d.id ? `/admin/tutores?docs=${d.id}` : "/admin/tutores"}
+                className={cn(
+                  "inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-[12.5px] transition-colors",
+                  on
+                    ? "border-[#19191f] bg-[#19191f] font-semibold text-white"
+                    : "border-[#e0e0e0] bg-card text-[#6b6b6b] hover:border-[#19191f]",
+                )}
+              >
+                {d.id ? <FileTextIcon className={cn("size-3.5", on ? "" : DOCS_COLOR[d.id])} aria-hidden /> : null}
+                {d.label} ({d.id ? docsCount(d.id) : enFiltro.length})
+              </Link>
+            );
+          })}
+        </div>
+      ) : null}
+
       {visible.length === 0 ? (
         <PanelCard>
           <p className="text-[13px] text-[#6b6b6b]">
@@ -185,22 +235,29 @@ export default async function AdminTutoresPage({
         {porAprobar ? (
           <PanelCard className="mb-3 flex flex-wrap items-center gap-3">
             <SeleccionarTodos />
-            <span className="text-[13px] text-[#6b6b6b]">Enviar a los marcados:</span>
-            {SEGUIMIENTOS.map((s) => (
-              <Button
-                key={s.paso}
-                type="submit"
-                name="paso"
-                value={s.paso}
-                variant="outline"
-                className="h-9 rounded-[8px] px-3.5 text-[13px] text-[#595959]"
-              >
-                {s.paso} · {s.nombre}
-              </Button>
-            ))}
-            <p className="w-full text-xs text-[#6b6b6b]">
-              Salen poco a poco, como mucho unos 60 al día, para no agotar el
-              cupo de correo de la plataforma. A quien ya lo tiene pedido no se le repite.
+            {/* Reunión 16-dic · los 3 correos en un desplegable nativo: los
+                botones siguen dentro del <form>, así que no hace falta JS. */}
+            <details className="relative">
+              <summary className="inline-flex h-9 cursor-pointer list-none items-center gap-1.5 rounded-[8px] border border-[#e0e0e0] bg-card px-3.5 text-[13px] text-[#595959] [&::-webkit-details-marker]:hidden">
+                Enviar correo a los marcados
+                <ChevronDownIcon className="size-4" aria-hidden />
+              </summary>
+              <div className="absolute left-0 z-10 mt-1 flex w-56 flex-col rounded-[10px] border border-[#e0e0e0] bg-card p-1 shadow-md">
+                {SEGUIMIENTOS.map((s) => (
+                  <button
+                    key={s.paso}
+                    type="submit"
+                    name="paso"
+                    value={s.paso}
+                    className="rounded-lg px-3 py-2 text-left text-[13px] text-[#19191f] hover:bg-accent"
+                  >
+                    {s.paso} · {s.nombre}
+                  </button>
+                ))}
+              </div>
+            </details>
+            <p className="text-xs text-[#6b6b6b]">
+              Hasta {TOPE_DIARIO} al día; a quien ya lo tiene no se le repite.
             </p>
             {aviso ? (
               <p className="w-full text-[13px] font-medium text-[#19191f]">{aviso}</p>
@@ -262,6 +319,18 @@ export default async function AdminTutoresPage({
                     </p>
                   </div>
                   <div className="flex items-center gap-3">
+                    {porAprobar ? (
+                      <span
+                        role="img"
+                        title={DOCS_LABEL[estadoDocs(t.profile_id)]}
+                        aria-label={DOCS_LABEL[estadoDocs(t.profile_id)]}
+                      >
+                        <FileTextIcon
+                          className={cn("size-5", DOCS_COLOR[estadoDocs(t.profile_id)])}
+                          aria-hidden
+                        />
+                      </span>
+                    ) : null}
                     <StatusPill tone={pill.tone}>
                       {pill.label}
                     </StatusPill>
@@ -283,6 +352,28 @@ export default async function AdminTutoresPage({
     </AdminShell>
   );
 }
+
+/** Mismo valor que usa el job (`notifications-send`), para que el texto no mienta. */
+const TOPE_DIARIO = Number(process.env.SEGUIMIENTO_TOPE_DIARIO ?? 60);
+
+/** Reunión 16-dic: gris = nada (o solo borradores/rechazados), naranja = algo
+ *  por revisar, verde = todo lo subido está aprobado. */
+type EstadoDocs = "sin" | "pendientes" | "aprobados";
+const DOCS: { id: EstadoDocs; label: string }[] = [
+  { id: "pendientes", label: "Por revisar" },
+  { id: "aprobados", label: "Aprobados" },
+  { id: "sin", label: "Sin documentos" },
+];
+const DOCS_COLOR: Record<EstadoDocs, string> = {
+  sin: "text-[#b3b3b3]",
+  pendientes: "text-[#fe6a00]",
+  aprobados: "text-[#16a34a]",
+};
+const DOCS_LABEL: Record<EstadoDocs, string> = {
+  sin: "Sin documentos",
+  pendientes: "Documentos por revisar",
+  aprobados: "Documentos aprobados",
+};
 
 const SEGUIMIENTOS = [
   { paso: 1, nombre: "Bienvenida" },
