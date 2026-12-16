@@ -243,6 +243,10 @@ assert.equal(
     "new_message",
     "review_received_tutor",
     "review_request",
+    // Reunión 11-dic: los seguimientos a tutores por aprobar son comerciales.
+    "tutor_seguimiento_1",
+    "tutor_seguimiento_2",
+    "tutor_seguimiento_3",
     "welcome_student",
     "welcome_tutor",
   ].join(","),
