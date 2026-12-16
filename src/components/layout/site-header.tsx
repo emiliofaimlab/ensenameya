@@ -37,7 +37,7 @@ import { SearchAutocomplete } from "@/components/layout/search-autocomplete";
 import { SignOutDialog } from "@/components/layout/sign-out-dialog";
 import type { FormatoHora } from "@/lib/hora";
 import { cn } from "@/lib/utils";
-import { panelDeCookie, ROLE_HOME } from "@/lib/auth/roles";
+import { ACADEMIA_HOME, panelDeCookie, ROLE_HOME } from "@/lib/auth/roles";
 import {
   isAdminRoute,
   isOnboardingRoute,
@@ -150,8 +150,11 @@ function PanelSwitch({
   if (panels.length < 2) return null;
 
   const panel = panelFromPath(pathname) ?? panelCookie;
+  // ponytail: «Academia» no es un `Panel` (no deja cookie): se marca por ruta.
+  const enAcademia = pathname === ACADEMIA_HOME || pathname.startsWith(`${ACADEMIA_HOME}/`);
   const activeHref =
-    (panel && panels.find((p) => p.href === ROLE_HOME[panel])?.href) ??
+    (enAcademia && panels.find((p) => p.href === ACADEMIA_HOME)?.href) ||
+    (panel && panels.find((p) => p.href === ROLE_HOME[panel])?.href) ||
     panels[0].href;
 
   return (

@@ -111,10 +111,15 @@ export function panelValido(valor: string | null | undefined): Panel | null {
  * dashboard con el aviso "en revisión"; aprobado → panel normal).
  * "Administrar" sí exige el rol: no es un flujo al que un usuario se apunta.
  */
-export function panelsFor(roles: AppRole[]): { href: string; label: string }[] {
+export function panelsFor(
+  roles: AppRole[],
+  /** Reunión 16-dic: el dueño de una academia ve una cuarta pestaña. */
+  opts?: { academia?: boolean },
+): { href: string; label: string }[] {
   return [
     { href: ROLE_HOME.alumno, label: "Aprender" },
     { href: ROLE_HOME.tutor, label: "Enseñar" },
+    ...(opts?.academia ? [{ href: ACADEMIA_HOME, label: "Academia" }] : []),
     ...(roles.includes("admin")
       // "Admin", no "Administrar": con tres paneles el switch se queda sin
       // ancho en el menú de cuenta, y es la misma palabra que la píldora del
