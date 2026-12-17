@@ -25,6 +25,7 @@ import {
   LandingTexto,
 } from "@/components/landing/landing";
 import { SERVICE_FEE_PCT } from "@/lib/booking";
+import { BannerAcademias } from "@/components/academias/banner-academias";
 
 /**
  * EY-236 · Landing de campaña para TUTORES. Aquí aterrizan las campañas de
@@ -206,6 +207,10 @@ export default function EnsenaPage() {
         />
         <LandingCta para="tutor" nota="Empieza por el paso 1: crea tu cuenta." />
       </div>
+
+      {/* 17-dic · CRO: quien dirige un instituto aterriza aquí buscando «enseñar»;
+          este es su desvío, después de los pasos del tutor y no antes. */}
+      <BannerAcademias origen="ensena" className="py-10 sm:py-14" />
 
       <HomeFaq
         items={PREGUNTAS}

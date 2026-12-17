@@ -1,10 +1,10 @@
 import Link from "next/link";
 import { BuildingIcon } from "lucide-react";
 
-import { Button } from "@/components/ui/button";
 import { Container } from "@/components/layout/container";
 import { Section } from "@/components/layout/section";
 import { AcademyCard } from "@/components/catalog/academy-card";
+import { BannerAcademias } from "@/components/academias/banner-academias";
 import { listAcademies } from "@/lib/catalog/queries";
 
 export const metadata = {
@@ -68,24 +68,11 @@ export default async function AcademiasPage() {
             </div>
           )}
 
-          {/* El motivo por el que esta pantalla existe hoy: enseñar el modelo
-              B2B. El alta todavía es manual (no hay rol de academia ni panel),
-              así que el CTA lleva al formulario de contacto de siempre en vez
-              de a un registro que no existe. */}
-          <div className="mt-10 rounded-[16px] border border-[#ebebeb] bg-muted/40 p-6 text-center sm:p-8">
-            <h2 className="text-[18px] font-bold text-[#212121]">
-              ¿Diriges una academia?
-            </h2>
-            <p className="mx-auto mt-2 max-w-xl text-[14.5px] text-[#525252]">
-              Tú pones el método y los profesores; nosotros la plataforma:
-              agenda, videollamada, cobros internacionales y pagos a tus tutores.
-            </p>
-            <Button asChild className="mt-5">
-              <Link href="/contacto">Hablemos</Link>
-            </Button>
-          </div>
         </Section>
       </Container>
+
+      {/* 17-dic · el «Hablemos → /contacto» de aquí pasa a la landing B2B. */}
+      <BannerAcademias origen="academias" className="pb-12 sm:pb-16" />
     </>
   );
 }

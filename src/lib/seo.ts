@@ -75,6 +75,7 @@ export const RUTAS_FIJAS = [
   "/como-funciona",
   "/ensena",
   "/aprende",
+  "/para-academias",
   "/contacto",
   "/terms",
   "/terms/es",

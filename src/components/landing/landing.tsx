@@ -91,8 +91,11 @@ export async function LandingHero({
   beneficio,
   sellos,
   secundario,
+  cta,
 }: {
-  para: Publico;
+  para?: Publico;
+  /** Sustituye a «Regístrate YA» (la landing de academias lleva a su formulario). */
+  cta?: React.ReactNode;
   title: string;
   text: string;
   image: { src: string; alt: string };
@@ -124,7 +127,7 @@ export async function LandingHero({
               id={LANDING_HERO_CTA_ID}
               className="mt-8 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center"
             >
-              <RegistroYa para={para} />
+              {cta ?? (para ? <RegistroYa para={para} /> : null)}
               <Button
                 asChild
                 variant="outline"
@@ -234,11 +237,17 @@ export function LandingCta({
  * La barra fija de móvil. El botón se resuelve AQUÍ, en servidor, y baja ya
  * pintado a la parte de cliente, que solo decide cuándo se ve.
  */
-export async function LandingBarraMovil({ para }: { para: Publico }) {
+export async function LandingBarraMovil({
+  para,
+  cta,
+}: {
+  para?: Publico;
+  cta?: React.ReactNode;
+}) {
   const visitante = await getVisitorState();
   return (
     <BarraCtaMovil conChat={!visitante.anonimo}>
-      <RegistroYa para={para} />
+      {cta ?? (para ? <RegistroYa para={para} /> : null)}
     </BarraCtaMovil>
   );
 }
@@ -292,8 +301,10 @@ export function LandingCierre({
   title,
   text,
   nota,
+  cta,
 }: {
-  para: Publico;
+  para?: Publico;
+  cta?: React.ReactNode;
   title: string;
   text: string;
   nota: string;
@@ -308,7 +319,7 @@ export function LandingCierre({
           {text}
         </p>
         <div className="flex w-full flex-col items-center gap-3">
-          <RegistroYa para={para} claro />
+          {cta ?? (para ? <RegistroYa para={para} claro /> : null)}
           <p className="text-sm text-white/80">{nota}</p>
         </div>
       </Container>

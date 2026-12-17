@@ -18,6 +18,7 @@ import { HomeStats } from "@/components/home/home-stats";
 import { ClasificadosHome, listClasificadosHome } from "@/components/home/clasificados-home";
 import { Testimonials } from "@/components/home/testimonials";
 import { FinalCta } from "@/components/home/final-cta";
+import { BannerAcademias } from "@/components/academias/banner-academias";
 import { hrefSignup } from "@/components/auth/auth-links";
 import { getVisitorState } from "@/components/auth/visitor-state";
 import {
@@ -133,6 +134,13 @@ export default async function HomePage() {
           sobre la banda anterior, y ahí se comía la fila de tarjetas de
           academia por abajo. */}
       <HomeAcademies academies={academies} />
+
+      {/* 17-dic · CRO: el banner B2B va justo después de las academias (quien
+          las mira es quien se pregunta «¿y la mía?») y antes del bloque de
+          tutores, que es el otro lado de la oferta. Se pinta aunque no haya
+          academias publicadas: entonces es el ÚNICO rastro de academias en la
+          home, y es justo cuando más falta captar la primera. */}
+      <BannerAcademias origen="home" className="py-10 sm:py-14" />
 
       {/* Correo de Verónica (3-sep-2026): «Disminuir tamaño de título para que
           cubra 2 líneas». A 390 con 24 px salían tres («¿Eres un crack / en lo

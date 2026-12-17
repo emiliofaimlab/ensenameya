@@ -26,6 +26,7 @@ const columns = [
     links: [
       { href: "/nosotros", label: "Sobre nosotros" },
       { href: "/como-funciona", label: "¿Cómo funciona?" },
+      { href: "/para-academias?origen=footer", label: "Para academias" },
       { href: "/contacto", label: "Contacto" },
     ],
   },
