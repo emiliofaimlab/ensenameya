@@ -192,7 +192,9 @@ export default async function ParaAcademiasPage({
       {/* ponytail: sin la barra fija de móvil de /ensena: aquí taparía el
           formulario, que va antes del cierre donde ella se esconde. */}
       <Container>
-        <div className="flex justify-center pb-10 sm:pb-16">
+        {/* La caja durazno de TrustCards no tiene margen exterior: el aire va
+            arriba y abajo del botón, no solo debajo. */}
+        <div className="flex justify-center py-8 sm:py-12">
           <Aplicar />
         </div>
       </Container>
