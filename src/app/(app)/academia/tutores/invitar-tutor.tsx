@@ -125,7 +125,8 @@ export function InvitarTutor({
       <h2 className="text-base font-semibold text-[#19191f]">Invitar a un tutor</h2>
       <p className="mt-0.5 text-[12.5px] text-[#6b6b6b]">
         Le llega un correo para crear su cuenta. Solo tendrá que verificar su
-        identidad; el resto de su ficha lo editas tú.
+        identidad; el resto de su ficha lo editas tú. Usa un correo que aún no
+        tenga cuenta en Enséñame Ya.
       </p>
       <form onSubmit={enviar} className="mt-3.5">
       <div className="flex flex-wrap gap-2">
